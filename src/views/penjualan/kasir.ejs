@@ -1,0 +1,166 @@
+<%- include('../partials/header') %>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="mb-0">Kasir (Penjualan)</h3>
+  <a href="/penjualan" class="btn btn-outline-secondary">Lihat Riwayat Penjualan</a>
+</div>
+
+<div class="row g-3">
+  <!-- Panel Kiri: Daftar Produk -->
+  <div class="col-lg-6">
+    <div class="card">
+      <div class="card-header bg-white">
+        <form method="GET" action="/penjualan/kasir" class="d-flex gap-2">
+          <input
+            type="text"
+            name="q"
+            class="form-control form-control-sm"
+            placeholder="Cari produk..."
+            value="<%= q %>"
+          />
+          <button type="submit" class="btn btn-sm btn-outline-secondary">Cari</button>
+          <% if (q) { %>
+            <a href="/penjualan/kasir" class="btn btn-sm btn-link text-decoration-none">Reset</a>
+          <% } %>
+        </form>
+      </div>
+      <div class="table-responsive" style="max-height: 480px;">
+        <table class="table table-hover mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Produk</th>
+              <th class="text-end">Harga</th>
+              <th class="text-center">Stok</th>
+              <th class="text-center" style="width: 90px;">Pilih</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% if (produkList.length === 0) { %>
+              <tr>
+                <td colspan="4" class="text-center text-muted py-4">Produk tidak ditemukan.</td>
+              </tr>
+            <% } else { %>
+              <% produkList.forEach((p) => { %>
+                <tr>
+                  <td><%= p.nama_produk %></td>
+                  <td class="text-end"><%= formatRupiah(p.harga_jual) %></td>
+                  <td class="text-center">
+                    <span class="badge bg-<%= p.stok <= 2 ? 'danger' : p.stok <= 5 ? 'warning text-dark' : 'success' %>">
+                      <%= p.stok %>
+                    </span>
+                  </td>
+                  <td class="text-center">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-outline-primary btn-add-produk"
+                      data-id="<%= p.id_produk %>"
+                      data-nama="<%= p.nama_produk %>"
+                      data-harga="<%= p.harga_jual %>"
+                      data-stok="<%= p.stok %>"
+                    >
+                      + Tambah
+                    </button>
+                  </td>
+                </tr>
+              <% }) %>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel Kanan: Keranjang & Pembayaran -->
+  <div class="col-lg-6">
+    <form id="formKasir" method="POST" action="/penjualan" novalidate>
+      <input type="hidden" name="items" id="itemsJson" value="[]" />
+
+      <div class="card">
+        <div class="card-header bg-white">
+          <strong>Keranjang Belanja</strong>
+        </div>
+        <div class="table-responsive">
+          <table class="table mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Barang</th>
+                <th class="text-end">Harga</th>
+                <th class="text-center">Qty</th>
+                <th class="text-end">Subtotal</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="cartBody"></tbody>
+          </table>
+        </div>
+        <div class="card-body border-top">
+          <div class="d-flex justify-content-between mb-2">
+            <span class="fw-semibold">Total Belanja</span>
+            <span class="fs-5 fw-bold" id="totalDisplay">Rp 0</span>
+          </div>
+
+          <div class="mb-3">
+            <label for="pembayaran" class="form-label fw-semibold">Uang Pembayaran (Rp)</label>
+            <div class="input-group">
+              <input
+                type="number"
+                id="pembayaran"
+                name="pembayaran"
+                class="form-control"
+                min="0"
+                step="100"
+                value="0"
+                required
+              />
+              <button type="button" id="btnUangPas" class="btn btn-outline-secondary">
+                Uang Pas
+              </button>
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-between mb-3">
+            <span class="fw-semibold">Kembalian</span>
+            <span class="fw-bold text-muted" id="kembalianDisplay">-</span>
+          </div>
+
+          <div class="mb-3 p-2 bg-light border rounded">
+            <div class="fw-semibold small mb-1">Mode Transaksi PostgreSQL (ACID)</div>
+            <div class="form-check">
+              <input
+                class="form-check-input"
+                type="radio"
+                name="mode"
+                id="modeStrict"
+                value="strict"
+                checked
+              />
+              <label class="form-check-label small" for="modeStrict">
+                <strong>Strict (All-or-Nothing)</strong> &mdash; 1 item gagal stok &rarr; <code>ROLLBACK</code> penuh
+              </label>
+            </div>
+            <div class="form-check">
+              <input
+                class="form-check-input"
+                type="radio"
+                name="mode"
+                id="modeSavepoint"
+                value="savepoint"
+              />
+              <label class="form-check-label small" for="modeSavepoint">
+                <strong>Savepoint (Partial Restore)</strong> &mdash; item gagal &rarr; <code>ROLLBACK TO SAVEPOINT</code>, item valid tetap <code>COMMIT</code>
+              </label>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-success w-100 btn-lg">
+            Proses Pembayaran
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<%- include('../partials/sqlLog') %>
+<script src="/js/transaksi.js"></script>
+<%- include('../partials/footer') %>

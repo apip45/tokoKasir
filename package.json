@@ -1,0 +1,32 @@
+{
+  "name": "kasir-toko",
+  "version": "1.0.0",
+  "description": "Aplikasi Kasir Warung/Toko (Proyek Akhir Basis Data - Node.js, Express, EJS, PostgreSQL ACID)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "db:create": "node database/create-db.js",
+    "db:schema": "node database/run-sql.js database/schema.sql",
+    "db:seed": "node database/run-sql.js database/seed.sql",
+    "db:setup": "node database/run-sql.js database/schema.sql database/seed.sql",
+    "db:test": "node database/test-db.js",
+    "test:acid": "node tests/acid-test.js"
+  },
+  "keywords": [
+    "kasir",
+    "pos",
+    "express",
+    "ejs",
+    "postgresql",
+    "acid"
+  ],
+  "license": "ISC",
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "ejs": "^7.0.2",
+    "express": "^5.3.0",
+    "method-override": "^3.0.0",
+    "pg": "^8.23.1"
+  }
+}

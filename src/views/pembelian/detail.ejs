@@ -1,0 +1,62 @@
+<%- include('../partials/header') %>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="mb-0">Detail Pembelian #<%= pembelian.id_pembelian %></h3>
+  <div class="d-flex gap-2">
+    <a href="/pembelian" class="btn btn-outline-secondary">Kembali</a>
+    <form
+      method="POST"
+      action="/pembelian/<%= pembelian.id_pembelian %>?_method=DELETE"
+      onsubmit="return confirm('Hapus pembelian #<%= pembelian.id_pembelian %>? Stok produk terkait akan dikurangi kembali.');"
+    >
+      <button type="submit" class="btn btn-outline-danger">Hapus Pembelian</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <div class="row mb-3">
+      <div class="col-sm-6">
+        <div class="text-muted small">Nomor Pembelian</div>
+        <div class="fw-semibold">#<%= pembelian.id_pembelian %></div>
+      </div>
+      <div class="col-sm-6 text-sm-end">
+        <div class="text-muted small">Tanggal</div>
+        <div class="fw-semibold"><%= formatTanggal(pembelian.tanggal) %></div>
+      </div>
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-bordered mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Produk</th>
+            <th class="text-center" style="width: 100px;">Jumlah</th>
+            <th class="text-end" style="width: 160px;">Harga Beli</th>
+            <th class="text-end" style="width: 170px;">Subtotal (VIEW)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% items.forEach((it) => { %>
+            <tr>
+              <td><%= it.nama_produk %></td>
+              <td class="text-center"><%= it.jumlah %></td>
+              <td class="text-end"><%= formatRupiah(it.harga_beli) %></td>
+              <td class="text-end"><%= formatRupiah(it.subtotal) %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+        <tfoot>
+          <tr class="table-light">
+            <th colspan="3" class="text-end">Total Pembelian</th>
+            <th class="text-end fs-5"><%= formatRupiah(pembelian.total) %></th>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+</div>
+
+<%- include('../partials/sqlLog') %>
+<%- include('../partials/footer') %>

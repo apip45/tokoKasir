@@ -1,0 +1,52 @@
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark d-print-none">
+  <div class="container">
+    <a class="navbar-brand" href="/">Toko NAIM</a>
+    <button
+      class="navbar-toggler"
+      type="button"
+      data-bs-toggle="collapse"
+      data-bs-target="#navbarKasir"
+      aria-controls="navbarKasir"
+      aria-expanded="false"
+      aria-label="Toggle navigation"
+    >
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="navbarKasir">
+      <ul class="navbar-nav me-auto">
+        <li class="nav-item">
+          <a
+            class="nav-link <%= currentPath === '/penjualan/kasir' ? 'active' : '' %>"
+            href="/penjualan/kasir"
+          >
+            Penjualan
+          </a>
+        </li>
+        <li class="nav-item">
+          <a
+            class="nav-link <%= currentPath === '/penjualan' || (currentPath.startsWith('/penjualan/') && currentPath !== '/penjualan/kasir') ? 'active' : '' %>"
+            href="/penjualan"
+          >
+            Riwayat Penjualan
+          </a>
+        </li>
+        <li class="nav-item">
+          <a
+            class="nav-link <%= currentPath.startsWith('/pembelian') ? 'active' : '' %>"
+            href="/pembelian"
+          >
+            Restock
+          </a>
+        </li>
+        <li class="nav-item">
+          <a
+            class="nav-link <%= currentPath.startsWith('/produk') ? 'active' : '' %>"
+            href="/produk"
+          >
+            Data Produk
+          </a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</nav>

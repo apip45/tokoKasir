@@ -1,0 +1,34 @@
+<% if (typeof sqlLog !== 'undefined' && sqlLog) { %>
+  <div class="card mt-4 border-<%= sqlLog.status === 'COMMIT' ? 'success' : 'danger' %>">
+    <div class="card-header d-flex justify-content-between align-items-center bg-<%= sqlLog.status === 'COMMIT' ? 'success' : 'danger' %> bg-opacity-10">
+      <strong>
+        Log Langkah SQL Transaksi (ACID)
+        <% if (sqlLog.mode) { %>
+          &mdash; Mode: <span class="text-uppercase"><%= sqlLog.mode %></span>
+        <% } %>
+      </strong>
+      <span class="badge bg-<%= sqlLog.status === 'COMMIT' ? 'success' : 'danger' %>">
+        <%= sqlLog.status %>
+      </span>
+    </div>
+    <div class="card-body">
+      <% if (sqlLog.skippedItems && sqlLog.skippedItems.length > 0) { %>
+        <div class="alert alert-warning py-2 mb-3">
+          <strong>Item di-Restore lewat <code>ROLLBACK TO SAVEPOINT</code>:</strong>
+          <ul class="mb-0 mt-1">
+            <% sqlLog.skippedItems.forEach((sk) => { %>
+              <li>Produk ID <%= sk.id_produk %> (qty: <%= sk.jumlah %>) &mdash; <%= sk.alasan %></li>
+            <% }) %>
+          </ul>
+        </div>
+      <% } %>
+      <ol class="mb-0 ps-3 small font-monospace">
+        <% sqlLog.steps.forEach((step) => { %>
+          <li class="mb-1 <%= step.startsWith('ROLLBACK') ? 'text-danger fw-semibold' : step.startsWith('COMMIT') ? 'text-success fw-semibold' : step.startsWith('SAVEPOINT') || step.startsWith('RELEASE SAVEPOINT') ? 'text-primary' : '' %>">
+            <%= step %>
+          </li>
+        <% }) %>
+      </ol>
+    </div>
+  </div>
+<% } %>
