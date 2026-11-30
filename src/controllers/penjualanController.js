@@ -257,21 +257,21 @@ async function create(req, res) {
   }
 }
 
-// GET /penjualan - Riwayat transaksi penjualan (menggunakan VIEW v_penjualan)
+// GET /penjualan - Riwayat transaksi penjualan (kembalian dihitung di query SELECT agar tabel tetap 3NF)
 async function index(req, res, next) {
   try {
     const result = await query(
       `SELECT
-         v.id_penjualan,
-         v.tanggal,
-         v.total,
-         v.pembayaran,
-         v.kembalian,
+         p.id_penjualan,
+         p.tanggal,
+         p.total,
+         p.pembayaran,
+         (p.pembayaran - p.total) AS kembalian,
          COUNT(dp.id_detail)::int AS jumlah_item
-       FROM v_penjualan v
-       LEFT JOIN detail_penjualan dp ON dp.id_penjualan = v.id_penjualan
-       GROUP BY v.id_penjualan, v.tanggal, v.total, v.pembayaran, v.kembalian
-       ORDER BY v.id_penjualan DESC`
+       FROM penjualan p
+       LEFT JOIN detail_penjualan dp ON dp.id_penjualan = p.id_penjualan
+       GROUP BY p.id_penjualan, p.tanggal, p.total, p.pembayaran
+       ORDER BY p.id_penjualan DESC`
     );
 
     res.render('penjualan/index', {
@@ -284,7 +284,7 @@ async function index(req, res, next) {
   }
 }
 
-// GET /penjualan/:id - Detail & struk penjualan (menggunakan VIEW v_penjualan & v_detail_penjualan)
+// GET /penjualan/:id - Detail & struk penjualan (kembalian & subtotal dihitung di query SELECT)
 async function detail(req, res, next) {
   try {
     const id = Number(req.params.id);
@@ -293,8 +293,13 @@ async function detail(req, res, next) {
     }
 
     const headerRes = await query(
-      `SELECT id_penjualan, tanggal, total, pembayaran, kembalian
-       FROM v_penjualan
+      `SELECT
+         id_penjualan,
+         tanggal,
+         total,
+         pembayaran,
+         (pembayaran - total) AS kembalian
+       FROM penjualan
        WHERE id_penjualan = $1`,
       [id]
     );
@@ -303,10 +308,17 @@ async function detail(req, res, next) {
     }
 
     const itemsRes = await query(
-      `SELECT id_detail, id_produk, nama_produk, jumlah, harga, subtotal
-       FROM v_detail_penjualan
-       WHERE id_penjualan = $1
-       ORDER BY id_detail ASC`,
+      `SELECT
+         dp.id_detail,
+         dp.id_produk,
+         p.nama_produk,
+         dp.jumlah,
+         dp.harga,
+         (dp.jumlah * dp.harga) AS subtotal
+       FROM detail_penjualan dp
+       JOIN produk p ON p.id_produk = dp.id_produk
+       WHERE dp.id_penjualan = $1
+       ORDER BY dp.id_detail ASC`,
       [id]
     );
 

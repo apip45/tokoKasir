@@ -146,14 +146,20 @@ async function run() {
     assert.strictEqual(await getStok(idA), 3, 'Stok produk A harus berkurang 5 -> 3');
     assert.strictEqual(await getStok(idB), 2, 'Stok produk B harus tetap 2 (di-restore)');
 
-    // Verifikasi VIEW 3NF (kembalian & subtotal)
-    const vPenj = await pool.query('SELECT * FROM v_penjualan WHERE id_penjualan = $1', [idJualSp]);
-    assert.strictEqual(Number(vPenj.rows[0].total), 30000);
-    assert.strictEqual(Number(vPenj.rows[0].kembalian), 20000);
-    const vDet = await pool.query('SELECT * FROM v_detail_penjualan WHERE id_penjualan = $1', [idJualSp]);
-    assert.strictEqual(vDet.rowCount, 1);
-    assert.strictEqual(Number(vDet.rows[0].subtotal), 30000);
-    console.log('[PASS] 4. Savepoint & Restore Penjualan: item gagal di-restore, item valid COMMIT + VIEW 3NF akurat');
+    // Verifikasi hasil transaksi & kalkulasi turunan 3NF (kembalian & subtotal langsung dari tabel dasar)
+    const penjRow = await pool.query(
+      'SELECT total, pembayaran, (pembayaran - total) AS kembalian FROM penjualan WHERE id_penjualan = $1',
+      [idJualSp]
+    );
+    assert.strictEqual(Number(penjRow.rows[0].total), 30000);
+    assert.strictEqual(Number(penjRow.rows[0].kembalian), 20000);
+    const detRow = await pool.query(
+      'SELECT jumlah, harga, (jumlah * harga) AS subtotal FROM detail_penjualan WHERE id_penjualan = $1',
+      [idJualSp]
+    );
+    assert.strictEqual(detRow.rowCount, 1);
+    assert.strictEqual(Number(detRow.rows[0].subtotal), 30000);
+    console.log('[PASS] 4. Savepoint & Restore Penjualan: item gagal di-restore, item valid COMMIT (3NF akurat)');
 
     // Uji halaman detail struk render 200
     const resStruk = await fetch(`${baseUrl}/penjualan/${idJualSp}`);
@@ -254,11 +260,18 @@ async function run() {
     );
     try {
       const durRes = await separatePool.query(
-        'SELECT id_penjualan, total, kembalian FROM v_penjualan WHERE id_penjualan = $1',
+        'SELECT id_penjualan, total, (pembayaran - total) AS kembalian FROM penjualan WHERE id_penjualan = $1',
         [idJualSp]
       );
       assert.strictEqual(durRes.rowCount, 1);
       assert.strictEqual(Number(durRes.rows[0].total), 30000);
+      assert.strictEqual(Number(durRes.rows[0].kembalian), 20000);
+
+      // Pastikan database murni 5 tabel tanpa VIEW
+      const viewCheck = await separatePool.query(
+        "SELECT table_name FROM information_schema.views WHERE table_schema = 'public'"
+      );
+      assert.strictEqual(viewCheck.rowCount, 0, 'Database tidak boleh memiliki VIEW');
     } finally {
       await separatePool.end();
     }

@@ -246,7 +246,7 @@ async function create(req, res) {
   }
 }
 
-// GET /pembelian/:id - Detail pembelian (menggunakan VIEW v_detail_pembelian)
+// GET /pembelian/:id - Detail pembelian (subtotal dihitung di query SELECT agar tabel tetap 3NF)
 async function detail(req, res, next) {
   try {
     const id = Number(req.params.id);
@@ -263,10 +263,17 @@ async function detail(req, res, next) {
     }
 
     const itemsRes = await query(
-      `SELECT id_detail_pembelian, id_produk, nama_produk, jumlah, harga_beli, subtotal
-       FROM v_detail_pembelian
-       WHERE id_pembelian = $1
-       ORDER BY id_detail_pembelian ASC`,
+      `SELECT
+         db.id_detail_pembelian,
+         db.id_produk,
+         p.nama_produk,
+         db.jumlah,
+         db.harga_beli,
+         (db.jumlah * db.harga_beli) AS subtotal
+       FROM detail_pembelian db
+       JOIN produk p ON p.id_produk = db.id_produk
+       WHERE db.id_pembelian = $1
+       ORDER BY db.id_detail_pembelian ASC`,
       [id]
     );
 

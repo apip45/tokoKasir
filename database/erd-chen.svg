@@ -1,0 +1,245 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1000" width="1920" height="1000">
+  <defs>
+    <style>
+      .bg { fill: #ffffff; }
+      .entity { fill: #ffffff; stroke: #111111; stroke-width: 2; }
+      .rel { fill: #ffffff; stroke: #111111; stroke-width: 2; }
+      .attr { fill: #ffffff; stroke: #111111; stroke-width: 1.8; }
+      .line { fill: none; stroke: #111111; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .label-entity { font-family: Arial, Helvetica, sans-serif; font-size: 20px; font-weight: 600; fill: #111111; text-anchor: middle; dominant-baseline: central; }
+      .label-rel { font-family: Arial, Helvetica, sans-serif; font-size: 18px; fill: #111111; text-anchor: middle; dominant-baseline: central; }
+      .label-attr { font-family: Arial, Helvetica, sans-serif; font-size: 16px; fill: #111111; text-anchor: middle; }
+      .label-pk { font-weight: 600; text-decoration: underline; }
+      .card-bg { fill: #ffffff; }
+      .card-text { font-family: Arial, Helvetica, sans-serif; font-size: 18px; font-weight: 600; fill: #111111; text-anchor: middle; dominant-baseline: central; }
+    </style>
+  </defs>
+
+  <!-- Latar belakang putih -->
+  <rect class="bg" x="0" y="0" width="1920" height="1000" />
+
+  <!-- ========================================================= -->
+  <!-- GARIS PENGHUBUNG ATRIBUT (Digambar lebih dulu di belakang) -->
+  <!-- ========================================================= -->
+
+  <!-- Atribut Pembelian (dari top center 180,325) -->
+  <path class="line" d="M 180 325 C 180 265, 92 285, 92 239" />
+  <path class="line" d="M 180 325 L 180 143" />
+  <path class="line" d="M 180 325 C 180 265, 268 285, 268 233" />
+
+  <!-- Atribut Detail Pembelian (dari top center 630,325) -->
+  <path class="line" d="M 630 325 C 630 255, 444 300, 444 261" />
+  <path class="line" d="M 630 325 C 630 220, 502 225, 502 157" />
+  <path class="line" d="M 630 325 L 630 105" />
+  <path class="line" d="M 630 325 C 630 220, 760 225, 760 153" />
+  <path class="line" d="M 630 325 C 630 250, 820 300, 820 255" />
+
+  <!-- Atribut Produk (dari bottom center 960,735) -->
+  <path class="line" d="M 960 735 C 960 790, 710 745, 710 793" />
+  <path class="line" d="M 960 735 C 960 825, 810 815, 810 880" />
+  <path class="line" d="M 960 735 L 960 917" />
+  <path class="line" d="M 960 735 C 960 825, 1110 815, 1110 882" />
+  <path class="line" d="M 960 735 C 960 790, 1210 745, 1210 797" />
+
+  <!-- Atribut Detail Penjualan (dari top center 1290,325) -->
+  <path class="line" d="M 1290 325 C 1290 250, 1105 300, 1105 257" />
+  <path class="line" d="M 1290 325 C 1290 220, 1160 225, 1160 157" />
+  <path class="line" d="M 1290 325 L 1290 105" />
+  <path class="line" d="M 1290 325 C 1290 220, 1415 225, 1415 153" />
+  <path class="line" d="M 1290 325 C 1290 250, 1455 300, 1455 253" />
+
+  <!-- Atribut Penjualan (dari top center 1745,325) -->
+  <path class="line" d="M 1745 325 C 1745 262, 1605 290, 1605 244" />
+  <path class="line" d="M 1745 325 C 1745 235, 1690 210, 1665 143" />
+  <path class="line" d="M 1745 325 C 1745 235, 1775 205, 1790 143" />
+  <path class="line" d="M 1745 325 C 1745 262, 1852 290, 1852 240" />
+
+  <!-- ========================================================= -->
+  <!-- GARIS RELASI ANTAR ENTITAS -->
+  <!-- ========================================================= -->
+
+  <!-- Pembelian (1) - Memiliki - (M) Detail Pembelian -->
+  <line class="line" x1="260" y1="360" x2="332" y2="360" />
+  <line class="line" x1="448" y1="360" x2="535" y2="360" />
+
+  <!-- Detail Pembelian (M) - Dibeli - (1) Produk -->
+  <line class="line" x1="630" y1="395" x2="630" y2="494" />
+  <polyline class="line" points="630,586 630,700 865,700" />
+
+  <!-- Detail Penjualan (M) - Dijual - (1) Produk -->
+  <line class="line" x1="1290" y1="395" x2="1290" y2="494" />
+  <polyline class="line" points="1290,586 1290,700 1055,700" />
+
+  <!-- Detail Penjualan (M) - Memiliki - (1) Penjualan -->
+  <line class="line" x1="1385" y1="360" x2="1472" y2="360" />
+  <line class="line" x1="1588" y1="360" x2="1665" y2="360" />
+
+  <!-- ========================================================= -->
+  <!-- LABEL KARDINALITAS (1 dan M dengan latar putih) -->
+  <!-- ========================================================= -->
+
+  <!-- Pembelian - Memiliki - Detail Pembelian -->
+  <rect class="card-bg" x="284" y="346" width="24" height="28" />
+  <text class="card-text" x="296" y="360">1</text>
+
+  <rect class="card-bg" x="479" y="346" width="24" height="28" />
+  <text class="card-text" x="491" y="360">M</text>
+
+  <!-- Detail Pembelian - Dibeli - Produk -->
+  <rect class="card-bg" x="618" y="430" width="24" height="28" />
+  <text class="card-text" x="630" y="444">M</text>
+
+  <rect class="card-bg" x="736" y="686" width="24" height="28" />
+  <text class="card-text" x="748" y="700">1</text>
+
+  <!-- Detail Penjualan - Dijual - Produk -->
+  <rect class="card-bg" x="1278" y="430" width="24" height="28" />
+  <text class="card-text" x="1290" y="444">M</text>
+
+  <rect class="card-bg" x="1160" y="686" width="24" height="28" />
+  <text class="card-text" x="1172" y="700">1</text>
+
+  <!-- Detail Penjualan - Memiliki - Penjualan -->
+  <rect class="card-bg" x="1416" y="346" width="24" height="28" />
+  <text class="card-text" x="1428" y="360">M</text>
+
+  <rect class="card-bg" x="1614" y="346" width="24" height="28" />
+  <text class="card-text" x="1626" y="360">1</text>
+
+  <!-- ========================================================= -->
+  <!-- ENTITAS (Persegi Panjang) -->
+  <!-- ========================================================= -->
+
+  <rect class="entity" x="100" y="325" width="160" height="70" />
+  <text class="label-entity" x="180" y="360">Pembelian</text>
+
+  <rect class="entity" x="535" y="325" width="190" height="70" />
+  <text class="label-entity" x="630" y="360">Detail Pembelian</text>
+
+  <rect class="entity" x="865" y="665" width="190" height="70" />
+  <text class="label-entity" x="960" y="700">Produk</text>
+
+  <rect class="entity" x="1195" y="325" width="190" height="70" />
+  <text class="label-entity" x="1290" y="360">Detail Penjualan</text>
+
+  <rect class="entity" x="1665" y="325" width="160" height="70" />
+  <text class="label-entity" x="1745" y="360">Penjualan</text>
+
+  <!-- ========================================================= -->
+  <!-- RELASI (Belah Ketupat / Diamond) -->
+  <!-- ========================================================= -->
+
+  <polygon class="rel" points="390,314 448,360 390,406 332,360" />
+  <text class="label-rel" x="390" y="360">Memiliki</text>
+
+  <polygon class="rel" points="630,494 688,540 630,586 572,540" />
+  <text class="label-rel" x="630" y="540">Dibeli</text>
+
+  <polygon class="rel" points="1290,494 1348,540 1290,586 1232,540" />
+  <text class="label-rel" x="1290" y="540">Dijual</text>
+
+  <polygon class="rel" points="1530,314 1588,360 1530,406 1472,360" />
+  <text class="label-rel" x="1530" y="360">Memiliki</text>
+
+  <!-- ========================================================= -->
+  <!-- ATRIBUT (Oval) -->
+  <!-- ========================================================= -->
+
+  <!-- Atribut Pembelian -->
+  <ellipse class="attr" cx="92" cy="205" rx="78" ry="34" />
+  <text class="label-attr" x="92" y="200">
+    <tspan class="label-pk" x="92" dy="0">id_pembelian</tspan>
+    <tspan x="92" dy="20">(PK)</tspan>
+  </text>
+
+  <ellipse class="attr" cx="180" cy="115" rx="54" ry="28" />
+  <text class="label-attr" x="180" y="121">tanggal</text>
+
+  <ellipse class="attr" cx="268" cy="205" rx="52" ry="28" />
+  <text class="label-attr" x="268" y="211">total</text>
+
+  <!-- Atribut Detail Pembelian -->
+  <ellipse class="attr" cx="444" cy="225" rx="98" ry="36" />
+  <text class="label-attr" x="444" y="220">
+    <tspan class="label-pk" x="444" dy="0">id_detail_pembelian</tspan>
+    <tspan x="444" dy="20">(PK)</tspan>
+  </text>
+
+  <ellipse class="attr" cx="502" cy="125" rx="74" ry="32" />
+  <text class="label-attr" x="502" y="120">
+    <tspan x="502" dy="0">id_pembelian</tspan>
+    <tspan x="502" dy="20">(FK)</tspan>
+  </text>
+
+  <ellipse class="attr" cx="630" cy="75" rx="66" ry="30" />
+  <text class="label-attr" x="630" y="70">
+    <tspan x="630" dy="0">id_produk</tspan>
+    <tspan x="630" dy="20">(FK)</tspan>
+  </text>
+
+  <ellipse class="attr" cx="760" cy="125" rx="52" ry="28" />
+  <text class="label-attr" x="760" y="131">jumlah</text>
+
+  <ellipse class="attr" cx="820" cy="225" rx="58" ry="30" />
+  <text class="label-attr" x="820" y="231">harga_beli</text>
+
+  <!-- Atribut Produk -->
+  <ellipse class="attr" cx="710" cy="825" rx="70" ry="32" />
+  <text class="label-attr" x="710" y="820">
+    <tspan class="label-pk" x="710" dy="0">id_produk</tspan>
+    <tspan x="710" dy="20">(PK)</tspan>
+  </text>
+
+  <ellipse class="attr" cx="810" cy="910" rx="72" ry="30" />
+  <text class="label-attr" x="810" y="916">nama_produk</text>
+
+  <ellipse class="attr" cx="960" cy="945" rx="60" ry="28" />
+  <text class="label-attr" x="960" y="951">harga_beli</text>
+
+  <ellipse class="attr" cx="1110" cy="910" rx="60" ry="28" />
+  <text class="label-attr" x="1110" y="916">harga_jual</text>
+
+  <ellipse class="attr" cx="1210" cy="825" rx="50" ry="28" />
+  <text class="label-attr" x="1210" y="831">stok</text>
+
+  <!-- Atribut Detail Penjualan -->
+  <ellipse class="attr" cx="1105" cy="225" rx="66" ry="32" />
+  <text class="label-attr" x="1105" y="220">
+    <tspan class="label-pk" x="1105" dy="0">id_detail</tspan>
+    <tspan x="1105" dy="20">(PK)</tspan>
+  </text>
+
+  <ellipse class="attr" cx="1160" cy="125" rx="74" ry="32" />
+  <text class="label-attr" x="1160" y="120">
+    <tspan x="1160" dy="0">id_penjualan</tspan>
+    <tspan x="1160" dy="20">(FK)</tspan>
+  </text>
+
+  <ellipse class="attr" cx="1290" cy="75" rx="66" ry="30" />
+  <text class="label-attr" x="1290" y="70">
+    <tspan x="1290" dy="0">id_produk</tspan>
+    <tspan x="1290" dy="20">(FK)</tspan>
+  </text>
+
+  <ellipse class="attr" cx="1415" cy="125" rx="52" ry="28" />
+  <text class="label-attr" x="1415" y="131">jumlah</text>
+
+  <ellipse class="attr" cx="1455" cy="225" rx="52" ry="28" />
+  <text class="label-attr" x="1455" y="231">harga</text>
+
+  <!-- Atribut Penjualan -->
+  <ellipse class="attr" cx="1605" cy="210" rx="78" ry="34" />
+  <text class="label-attr" x="1605" y="205">
+    <tspan class="label-pk" x="1605" dy="0">id_penjualan</tspan>
+    <tspan x="1605" dy="20">(PK)</tspan>
+  </text>
+
+  <ellipse class="attr" cx="1665" cy="115" rx="56" ry="28" />
+  <text class="label-attr" x="1665" y="121">tanggal</text>
+
+  <ellipse class="attr" cx="1790" cy="115" rx="50" ry="28" />
+  <text class="label-attr" x="1790" y="121">total</text>
+
+  <ellipse class="attr" cx="1852" cy="210" rx="62" ry="30" />
+  <text class="label-attr" x="1852" y="216">pembayaran</text>
+</svg>

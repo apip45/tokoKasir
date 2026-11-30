@@ -1,13 +1,9 @@
 -- =========================================================
 -- Skema Database Kasir Warung / Toko (5 Tabel Inti - 3NF)
--- PostgreSQL DDL + Constraint ACID + VIEW Atribut Turunan
+-- PostgreSQL DDL + Constraint Integritas (ACID)
 -- =========================================================
 
--- Hapus objek lama agar skrip dapat dijalankan ulang dengan bersih
-DROP VIEW IF EXISTS v_detail_penjualan;
-DROP VIEW IF EXISTS v_penjualan;
-DROP VIEW IF EXISTS v_detail_pembelian;
-
+-- Hapus tabel lama agar skrip dapat dijalankan ulang dengan bersih
 DROP TABLE IF EXISTS detail_penjualan CASCADE;
 DROP TABLE IF EXISTS penjualan CASCADE;
 DROP TABLE IF EXISTS detail_pembelian CASCADE;
@@ -64,41 +60,3 @@ CREATE INDEX idx_detail_pembelian_pembelian ON detail_pembelian(id_pembelian);
 CREATE INDEX idx_detail_pembelian_produk ON detail_pembelian(id_produk);
 CREATE INDEX idx_detail_penjualan_penjualan ON detail_penjualan(id_penjualan);
 CREATE INDEX idx_detail_penjualan_produk ON detail_penjualan(id_produk);
-
--- =========================================================
--- VIEW untuk menghitung atribut turunan (subtotal & kembalian)
--- agar tabel inti bebas ketergantungan transitif (3NF)
--- =========================================================
-
-CREATE VIEW v_detail_penjualan AS
-SELECT
-    dp.id_detail,
-    dp.id_penjualan,
-    dp.id_produk,
-    p.nama_produk,
-    dp.jumlah,
-    dp.harga,
-    (dp.jumlah * dp.harga) AS subtotal
-FROM detail_penjualan dp
-JOIN produk p ON p.id_produk = dp.id_produk;
-
-CREATE VIEW v_penjualan AS
-SELECT
-    id_penjualan,
-    tanggal,
-    total,
-    pembayaran,
-    (pembayaran - total) AS kembalian
-FROM penjualan;
-
-CREATE VIEW v_detail_pembelian AS
-SELECT
-    db.id_detail_pembelian,
-    db.id_pembelian,
-    db.id_produk,
-    p.nama_produk,
-    db.jumlah,
-    db.harga_beli,
-    (db.jumlah * db.harga_beli) AS subtotal
-FROM detail_pembelian db
-JOIN produk p ON p.id_produk = db.id_produk;
