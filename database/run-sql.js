@@ -1,31 +1,29 @@
 const fs = require('fs');
 const path = require('path');
-const { pool } = require('../src/config/db');
+const pool = require('../src/config/db');
 
-async function runSqlFiles() {
-  const files = process.argv.slice(2);
+async function jalankanSql() {
+  const daftarFile = process.argv.slice(2);
 
-  if (files.length === 0) {
-    console.error('Gunakan: node database/run-sql.js <path-file-sql> [path-file-sql-lain...]');
+  if (daftarFile.length === 0) {
+    console.log('Cara pakai: node database/run-sql.js database/schema.sql');
     process.exit(1);
   }
 
-  const client = await pool.connect();
   try {
-    for (const relPath of files) {
-      const fullPath = path.resolve(process.cwd(), relPath);
-      const sql = fs.readFileSync(fullPath, 'utf8');
-      console.log(`Menjalankan ${relPath} ...`);
-      await client.query(sql);
-      console.log(`Selesai: ${relPath}`);
+    for (let i = 0; i < daftarFile.length; i++) {
+      const lokasiFile = path.resolve(process.cwd(), daftarFile[i]);
+      const isiSql = fs.readFileSync(lokasiFile, 'utf8');
+      console.log('Menjalankan ' + daftarFile[i] + ' ...');
+      await pool.query(isiSql);
+      console.log('Selesai: ' + daftarFile[i]);
     }
+  } catch (err) {
+    console.error('Gagal menjalankan SQL:', err.message || err);
+    process.exitCode = 1;
   } finally {
-    client.release();
     await pool.end();
   }
 }
 
-runSqlFiles().catch((err) => {
-  console.error('Gagal menjalankan SQL:', err.message || err);
-  process.exit(1);
-});
+jalankanSql();

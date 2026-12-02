@@ -1,260 +1,270 @@
-// Script sederhana untuk mengelola daftar barang di halaman Kasir (Penjualan) dan Pembelian
-(function () {
-  function formatRupiah(angka) {
-    return new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(Number(angka) || 0);
+// Fungsi bantu format angka menjadi Rupiah
+function formatRupiah(angka) {
+  const nilai = Number(angka) || 0;
+  return 'Rp ' + nilai.toLocaleString('id-ID');
+}
+
+// =========================================================
+// 1. LOGIKA KERANJANG HALAMAN KASIR (PENJUALAN)
+// =========================================================
+const formKasir = document.getElementById('formKasir');
+
+if (formKasir) {
+  const keranjang = [];
+  const cartBody = document.getElementById('cartBody');
+  const totalDisplay = document.getElementById('totalDisplay');
+  const kembalianDisplay = document.getElementById('kembalianDisplay');
+  const pembayaranInput = document.getElementById('pembayaran');
+  const itemsInput = document.getElementById('itemsJson');
+  const btnUangPas = document.getElementById('btnUangPas');
+
+  function hitungTotalKeranjang() {
+    let total = 0;
+    for (let i = 0; i < keranjang.length; i++) {
+      total = total + keranjang[i].harga_jual * keranjang[i].jumlah;
+    }
+    return total;
   }
 
-  // =========================================================
-  // 1. Halaman Kasir (Penjualan)
-  // =========================================================
-  const kasirForm = document.getElementById('formKasir');
-  if (kasirForm) {
-    const cart = [];
-    const cartBody = document.getElementById('cartBody');
-    const totalDisplay = document.getElementById('totalDisplay');
-    const kembalianDisplay = document.getElementById('kembalianDisplay');
-    const pembayaranInput = document.getElementById('pembayaran');
-    const itemsInput = document.getElementById('itemsJson');
-    const btnBayarUangPas = document.getElementById('btnUangPas');
+  function updateRingkasan() {
+    const total = hitungTotalKeranjang();
+    const bayar = Number(pembayaranInput.value) || 0;
+    const selisih = bayar - total;
 
-    function hitungTotal() {
-      return cart.reduce((sum, item) => sum + item.harga_jual * item.jumlah, 0);
+    totalDisplay.textContent = formatRupiah(total);
+
+    if (bayar === 0 && total > 0) {
+      kembalianDisplay.textContent = '-';
+      kembalianDisplay.className = 'fw-bold text-muted';
+    } else if (selisih < 0) {
+      kembalianDisplay.textContent = 'Kurang ' + formatRupiah(Math.abs(selisih));
+      kembalianDisplay.className = 'fw-bold text-danger';
+    } else {
+      kembalianDisplay.textContent = formatRupiah(selisih);
+      kembalianDisplay.className = 'fw-bold text-success';
     }
 
-    function updateRingkasan() {
-      const total = hitungTotal();
-      const bayar = Number(pembayaranInput.value) || 0;
-      const selisih = bayar - total;
+    // Simpan isi keranjang ke input hidden untuk dikirim ke server
+    const dataKirim = [];
+    for (let i = 0; i < keranjang.length; i++) {
+      dataKirim.push({
+        id_produk: keranjang[i].id_produk,
+        jumlah: keranjang[i].jumlah,
+      });
+    }
+    itemsInput.value = JSON.stringify(dataKirim);
+  }
 
-      totalDisplay.textContent = formatRupiah(total);
-      if (bayar === 0 && total > 0) {
-        kembalianDisplay.textContent = '-';
-        kembalianDisplay.className = 'fw-bold text-muted';
-      } else if (selisih < 0) {
-        kembalianDisplay.textContent = `Kurang ${formatRupiah(Math.abs(selisih))}`;
-        kembalianDisplay.className = 'fw-bold text-danger';
-      } else {
-        kembalianDisplay.textContent = formatRupiah(selisih);
-        kembalianDisplay.className = 'fw-bold text-success';
-      }
-
-      itemsInput.value = JSON.stringify(
-        cart.map((item) => ({
-          id_produk: item.id_produk,
-          jumlah: item.jumlah,
-        }))
-      );
+  function tampilkanKeranjang() {
+    if (keranjang.length === 0) {
+      cartBody.innerHTML =
+        '<tr><td colspan="5" class="text-center text-muted py-3">Belum ada barang di keranjang.</td></tr>';
+      updateRingkasan();
+      return;
     }
 
-    function renderCart() {
-      if (cart.length === 0) {
-        cartBody.innerHTML =
-          '<tr><td colspan="5" class="text-center text-muted py-3">Belum ada barang di keranjang.</td></tr>';
-        updateRingkasan();
-        return;
+    let html = '';
+    for (let i = 0; i < keranjang.length; i++) {
+      const item = keranjang[i];
+      const melebihiStok = item.jumlah > item.stok;
+      const subtotal = item.harga_jual * item.jumlah;
+      const warnaStok = melebihiStok ? 'text-danger fw-semibold' : 'text-muted';
+      const ketStok = melebihiStok ? ' (Melebihi stok)' : '';
+
+      html +=
+        '<tr>' +
+        '  <td>' +
+        '    <div class="fw-semibold">' + item.nama_produk + '</div>' +
+        '    <small class="cart-stock-hint ' + warnaStok + '">Stok tersedia: ' + item.stok + ketStok + '</small>' +
+        '  </td>' +
+        '  <td class="text-end">' + formatRupiah(item.harga_jual) + '</td>' +
+        '  <td style="width: 95px;">' +
+        '    <input type="number" class="form-control form-control-sm text-center cart-qty" data-index="' + i + '" value="' + item.jumlah + '" min="1" step="1" />' +
+        '  </td>' +
+        '  <td class="text-end cart-subtotal">' + formatRupiah(subtotal) + '</td>' +
+        '  <td class="text-center" style="width: 55px;">' +
+        '    <button type="button" class="btn btn-sm btn-outline-danger cart-remove" data-index="' + i + '">&times;</button>' +
+        '  </td>' +
+        '</tr>';
+    }
+
+    cartBody.innerHTML = html;
+    updateRingkasan();
+  }
+
+  // Tombol "+ Tambah" pada setiap baris produk
+  const tombolTambah = document.querySelectorAll('.btn-add-produk');
+  for (let i = 0; i < tombolTambah.length; i++) {
+    tombolTambah[i].addEventListener('click', function () {
+      const id = Number(this.dataset.id);
+      const nama = this.dataset.nama;
+      const harga = Number(this.dataset.harga);
+      const stok = Number(this.dataset.stok);
+
+      // Cek apakah barang sudah ada di keranjang
+      let sudahAda = false;
+      for (let j = 0; j < keranjang.length; j++) {
+        if (keranjang[j].id_produk === id) {
+          keranjang[j].jumlah = keranjang[j].jumlah + 1;
+          sudahAda = true;
+          break;
+        }
       }
 
-      cartBody.innerHTML = cart
-        .map((item, idx) => {
-          const overStock = item.jumlah > item.stok;
-          const subtotal = item.harga_jual * item.jumlah;
-          return `
-            <tr data-row-index="${idx}">
-              <td>
-                <div class="fw-semibold">${item.nama_produk}</div>
-                <small class="cart-stock-hint ${overStock ? 'text-danger fw-semibold' : 'text-muted'}">
-                  Stok tersedia: ${item.stok}${overStock ? ' (Melebihi stok - uji Strict/Savepoint)' : ''}
-                </small>
-              </td>
-              <td class="text-end">${formatRupiah(item.harga_jual)}</td>
-              <td style="width: 95px;">
-                <input
-                  type="number"
-                  class="form-control form-control-sm text-center cart-qty"
-                  data-index="${idx}"
-                  value="${item.jumlah}"
-                  min="1"
-                  step="1"
-                />
-              </td>
-              <td class="text-end cart-subtotal">${formatRupiah(subtotal)}</td>
-              <td class="text-center" style="width: 55px;">
-                <button
-                  type="button"
-                  class="btn btn-sm btn-outline-danger cart-remove"
-                  data-index="${idx}"
-                >&times;</button>
-              </td>
-            </tr>
-          `;
-        })
-        .join('');
+      if (!sudahAda) {
+        keranjang.push({
+          id_produk: id,
+          nama_produk: nama,
+          harga_jual: harga,
+          stok: stok,
+          jumlah: 1,
+        });
+      }
+
+      tampilkanKeranjang();
+    });
+  }
+
+  // Saat kasir mengubah jumlah (qty)
+  cartBody.addEventListener('input', function (e) {
+    if (e.target.classList.contains('cart-qty')) {
+      const idx = Number(e.target.dataset.index);
+      const item = keranjang[idx];
+      item.jumlah = Number(e.target.value) || 0;
+
+      const baris = e.target.closest('tr');
+      const melebihiStok = item.jumlah > item.stok;
+      const hint = baris.querySelector('.cart-stock-hint');
+      const sub = baris.querySelector('.cart-subtotal');
+
+      hint.className = 'cart-stock-hint ' + (melebihiStok ? 'text-danger fw-semibold' : 'text-muted');
+      hint.textContent = 'Stok tersedia: ' + item.stok + (melebihiStok ? ' (Melebihi stok)' : '');
+      sub.textContent = formatRupiah(item.harga_jual * item.jumlah);
 
       updateRingkasan();
     }
+  });
 
-    document.querySelectorAll('.btn-add-produk').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = Number(btn.dataset.id);
-        const nama = btn.dataset.nama;
-        const harga = Number(btn.dataset.harga);
-        const stok = Number(btn.dataset.stok);
-
-        const existing = cart.find((item) => item.id_produk === id);
-        if (existing) {
-          existing.jumlah += 1;
-        } else {
-          cart.push({
-            id_produk: id,
-            nama_produk: nama,
-            harga_jual: harga,
-            stok,
-            jumlah: 1,
-          });
-        }
-        renderCart();
-      });
-    });
-
-    cartBody.addEventListener('input', (e) => {
-      if (e.target.classList.contains('cart-qty')) {
-        const idx = Number(e.target.dataset.index);
-        const item = cart[idx];
-        item.jumlah = Number(e.target.value) || 0;
-
-        const tr = e.target.closest('tr');
-        const overStock = item.jumlah > item.stok;
-        const hintEl = tr.querySelector('.cart-stock-hint');
-        const subEl = tr.querySelector('.cart-subtotal');
-
-        hintEl.className = `cart-stock-hint ${overStock ? 'text-danger fw-semibold' : 'text-muted'}`;
-        hintEl.textContent = `Stok tersedia: ${item.stok}${
-          overStock ? ' (Melebihi stok - uji Strict/Savepoint)' : ''
-        }`;
-        subEl.textContent = formatRupiah(item.harga_jual * item.jumlah);
-
-        updateRingkasan();
-      }
-    });
-
-    cartBody.addEventListener('click', (e) => {
-      if (e.target.classList.contains('cart-remove')) {
-        const idx = Number(e.target.dataset.index);
-        cart.splice(idx, 1);
-        renderCart();
-      }
-    });
-
-    pembayaranInput.addEventListener('input', updateRingkasan);
-
-    if (btnBayarUangPas) {
-      btnBayarUangPas.addEventListener('click', () => {
-        pembayaranInput.value = hitungTotal();
-        updateRingkasan();
-      });
+  // Saat kasir klik tombol hapus item (x)
+  cartBody.addEventListener('click', function (e) {
+    if (e.target.classList.contains('cart-remove')) {
+      const idx = Number(e.target.dataset.index);
+      keranjang.splice(idx, 1);
+      tampilkanKeranjang();
     }
+  });
 
-    kasirForm.addEventListener('submit', (e) => {
-      if (cart.length === 0) {
-        e.preventDefault();
-        alert('Pilih minimal 1 barang ke keranjang terlebih dahulu.');
-        return;
-      }
+  pembayaranInput.addEventListener('input', updateRingkasan);
+
+  if (btnUangPas) {
+    btnUangPas.addEventListener('click', function () {
+      pembayaranInput.value = hitungTotalKeranjang();
       updateRingkasan();
     });
-
-    renderCart();
   }
 
-  // =========================================================
-  // 2. Halaman Tambah Pembelian (Restock)
-  // =========================================================
-  const pembelianForm = document.getElementById('formPembelian');
-  if (pembelianForm) {
-    const tbody = document.getElementById('pembelianRows');
-    const rowTemplate = document.getElementById('pembelianRowTemplate');
-    const btnTambahBaris = document.getElementById('btnTambahBaris');
-    const totalBeliDisplay = document.getElementById('totalPembelianDisplay');
-    const itemsBeliInput = document.getElementById('pembelianItemsJson');
+  formKasir.addEventListener('submit', function (e) {
+    if (keranjang.length === 0) {
+      e.preventDefault();
+      alert('Pilih minimal 1 barang terlebih dahulu.');
+      return;
+    }
+    updateRingkasan();
+  });
 
-    function recalcPembelian() {
-      let total = 0;
-      const items = [];
+  tampilkanKeranjang();
+}
 
-      tbody.querySelectorAll('tr').forEach((tr) => {
-        const selectEl = tr.querySelector('.beli-produk');
-        const qtyEl = tr.querySelector('.beli-qty');
-        const hargaEl = tr.querySelector('.beli-harga');
-        const subEl = tr.querySelector('.beli-subtotal');
+// =========================================================
+// 2. LOGIKA FORM TAMBAH PEMBELIAN (RESTOCK)
+// =========================================================
+const formPembelian = document.getElementById('formPembelian');
 
-        const idProduk = Number(selectEl.value);
-        const jumlah = Number(qtyEl.value);
-        const hargaBeli = Number(hargaEl.value);
-        const sub = (Number.isFinite(jumlah) ? jumlah : 0) * (Number.isFinite(hargaBeli) ? hargaBeli : 0);
+if (formPembelian) {
+  const tbody = document.getElementById('pembelianRows');
+  const templateBaris = document.getElementById('pembelianRowTemplate');
+  const btnTambahBaris = document.getElementById('btnTambahBaris');
+  const totalDisplay = document.getElementById('totalPembelianDisplay');
+  const itemsInput = document.getElementById('pembelianItemsJson');
 
-        subEl.textContent = formatRupiah(sub > 0 ? sub : 0);
-        if (sub > 0) total += sub;
+  function hitungTotalPembelian() {
+    let total = 0;
+    const daftarBarang = [];
+    const semuaBaris = tbody.querySelectorAll('tr');
 
-        if (selectEl.value !== '') {
-          items.push({
-            id_produk: idProduk,
-            jumlah,
-            harga_beli: hargaBeli,
-          });
-        }
-      });
+    for (let i = 0; i < semuaBaris.length; i++) {
+      const tr = semuaBaris[i];
+      const selectProduk = tr.querySelector('.beli-produk');
+      const inputQty = tr.querySelector('.beli-qty');
+      const inputHarga = tr.querySelector('.beli-harga');
+      const teksSubtotal = tr.querySelector('.beli-subtotal');
 
-      totalBeliDisplay.textContent = formatRupiah(total);
-      itemsBeliInput.value = JSON.stringify(items);
+      const idProduk = Number(selectProduk.value);
+      const jumlah = Number(inputQty.value) || 0;
+      const hargaBeli = Number(inputHarga.value) || 0;
+      const subtotal = jumlah * hargaBeli;
+
+      teksSubtotal.textContent = formatRupiah(subtotal > 0 ? subtotal : 0);
+      if (subtotal > 0) {
+        total = total + subtotal;
+      }
+
+      if (selectProduk.value !== '') {
+        daftarBarang.push({
+          id_produk: idProduk,
+          jumlah: jumlah,
+          harga_beli: hargaBeli,
+        });
+      }
     }
 
-    function tambahBaris() {
-      const clone = rowTemplate.content.cloneNode(true);
-      tbody.appendChild(clone);
-      recalcPembelian();
-    }
-
-    tbody.addEventListener('change', (e) => {
-      if (e.target.classList.contains('beli-produk')) {
-        const selectedOption = e.target.options[e.target.selectedIndex];
-        const defaultHarga = selectedOption ? selectedOption.dataset.hargaBeli : '';
-        const tr = e.target.closest('tr');
-        const hargaEl = tr.querySelector('.beli-harga');
-        if (defaultHarga !== undefined && defaultHarga !== '') {
-          hargaEl.value = defaultHarga;
-        }
-        recalcPembelian();
-      }
-    });
-
-    tbody.addEventListener('input', () => recalcPembelian());
-
-    tbody.addEventListener('click', (e) => {
-      if (e.target.classList.contains('btn-hapus-baris')) {
-        if (tbody.querySelectorAll('tr').length > 1) {
-          e.target.closest('tr').remove();
-          recalcPembelian();
-        }
-      }
-    });
-
-    btnTambahBaris.addEventListener('click', tambahBaris);
-
-    pembelianForm.addEventListener('submit', (e) => {
-      recalcPembelian();
-      const parsed = JSON.parse(itemsBeliInput.value || '[]');
-      if (parsed.length === 0) {
-        e.preventDefault();
-        alert('Pilih minimal 1 produk yang dibeli.');
-      }
-    });
-
-    // Baris awal pertama
-    tambahBaris();
+    totalDisplay.textContent = formatRupiah(total);
+    itemsInput.value = JSON.stringify(daftarBarang);
   }
-})();
+
+  function tambahBaris() {
+    const barisBaru = templateBaris.content.cloneNode(true);
+    tbody.appendChild(barisBaru);
+    hitungTotalPembelian();
+  }
+
+  // Isi otomatis harga beli saat memilih produk
+  tbody.addEventListener('change', function (e) {
+    if (e.target.classList.contains('beli-produk')) {
+      const opsiDipilih = e.target.options[e.target.selectedIndex];
+      const hargaDefault = opsiDipilih ? opsiDipilih.dataset.hargaBeli : '';
+      const tr = e.target.closest('tr');
+      const inputHarga = tr.querySelector('.beli-harga');
+
+      if (hargaDefault !== undefined && hargaDefault !== '') {
+        inputHarga.value = hargaDefault;
+      }
+      hitungTotalPembelian();
+    }
+  });
+
+  tbody.addEventListener('input', hitungTotalPembelian);
+
+  tbody.addEventListener('click', function (e) {
+    if (e.target.classList.contains('btn-hapus-baris')) {
+      if (tbody.querySelectorAll('tr').length > 1) {
+        e.target.closest('tr').remove();
+        hitungTotalPembelian();
+      }
+    }
+  });
+
+  btnTambahBaris.addEventListener('click', tambahBaris);
+
+  formPembelian.addEventListener('submit', function (e) {
+    hitungTotalPembelian();
+    const daftar = JSON.parse(itemsInput.value || '[]');
+    if (daftar.length === 0) {
+      e.preventDefault();
+      alert('Pilih minimal 1 produk yang dibeli.');
+    }
+  });
+
+  // Tampilkan 1 baris kosong saat halaman pertama dibuka
+  tambahBaris();
+}

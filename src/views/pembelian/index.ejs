@@ -25,7 +25,7 @@
             </td>
           </tr>
         <% } else { %>
-          <% pembelianList.forEach((p) => { %>
+          <% pembelianList.forEach(function (p) { %>
             <tr>
               <td>#<%= p.id_pembelian %></td>
               <td><%= formatTanggal(p.tanggal) %></td>
@@ -52,5 +52,4 @@
   </div>
 </div>
 
-<%- include('../partials/sqlLog') %>
 <%- include('../partials/footer') %>

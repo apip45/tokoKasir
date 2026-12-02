@@ -1,42 +1,31 @@
-const { query } = require('../config/db');
+const pool = require('../config/db');
 
-function redirectWithMsg(res, type, message) {
-  return res.redirect(`/produk?${type}=${encodeURIComponent(message)}`);
-}
-
-// GET /produk - Read daftar produk (mendukung pencarian nama)
+// Tampilkan daftar produk (GET /produk)
 async function index(req, res, next) {
   try {
-    const q = (req.query.q || '').trim();
-    let result;
+    const cari = (req.query.q || '').trim();
+    let hasil;
 
-    if (q) {
-      result = await query(
-        `SELECT id_produk, nama_produk, harga_beli, harga_jual, stok
-         FROM produk
-         WHERE nama_produk ILIKE $1
-         ORDER BY id_produk ASC`,
-        [`%${q}%`]
+    if (cari !== '') {
+      hasil = await pool.query(
+        'SELECT * FROM produk WHERE nama_produk ILIKE $1 ORDER BY id_produk ASC',
+        ['%' + cari + '%']
       );
     } else {
-      result = await query(
-        `SELECT id_produk, nama_produk, harga_beli, harga_jual, stok
-         FROM produk
-         ORDER BY id_produk ASC`
-      );
+      hasil = await pool.query('SELECT * FROM produk ORDER BY id_produk ASC');
     }
 
     res.render('produk/index', {
       title: 'Data Produk',
-      produkList: result.rows,
-      q,
+      produkList: hasil.rows,
+      q: cari,
     });
   } catch (err) {
     next(err);
   }
 }
 
-// GET /produk/tambah - Tampilkan form tambah produk
+// Tampilkan form tambah produk (GET /produk/tambah)
 function createForm(req, res) {
   res.render('produk/form', {
     title: 'Tambah Produk',
@@ -50,69 +39,55 @@ function createForm(req, res) {
   });
 }
 
-// POST /produk - Create produk baru (C, D)
+// Simpan produk baru (POST /produk)
 async function create(req, res, next) {
   const namaProduk = (req.body.nama_produk || '').trim();
   const hargaBeli = Number(req.body.harga_beli);
   const hargaJual = Number(req.body.harga_jual);
-  const stok = req.body.stok === '' || req.body.stok === undefined ? 0 : Number(req.body.stok);
+  const stok = Number(req.body.stok || 0);
 
-  if (!namaProduk) {
-    return redirectWithMsg(res, 'error', 'Nama produk wajib diisi.');
-  }
-  if (Number.isNaN(hargaBeli) || Number.isNaN(hargaJual) || !Number.isInteger(stok)) {
-    return redirectWithMsg(res, 'error', 'Format harga atau stok tidak valid.');
+  if (namaProduk === '') {
+    return res.redirect('/produk?error=' + encodeURIComponent('Nama produk wajib diisi.'));
   }
 
   try {
-    await query(
-      `INSERT INTO produk (nama_produk, harga_beli, harga_jual, stok)
-       VALUES ($1, $2, $3, $4)`,
+    await pool.query(
+      'INSERT INTO produk (nama_produk, harga_beli, harga_jual, stok) VALUES ($1, $2, $3, $4)',
       [namaProduk, hargaBeli, hargaJual, stok]
     );
-    return redirectWithMsg(res, 'success', `Produk "${namaProduk}" berhasil ditambahkan.`);
+    res.redirect('/produk?success=' + encodeURIComponent('Produk berhasil ditambahkan.'));
   } catch (err) {
+    // Error 23514 = melanggar CHECK constraint (harga/stok negatif)
     if (err.code === '23514') {
-      return redirectWithMsg(
-        res,
-        'error',
-        'Gagal menyimpan: harga beli, harga jual, dan stok tidak boleh bernilai negatif (CHECK constraint).'
+      return res.redirect(
+        '/produk?error=' + encodeURIComponent('Harga beli, harga jual, dan stok tidak boleh negatif.')
       );
     }
-    return next(err);
+    next(err);
   }
 }
 
-// GET /produk/:id/edit - Tampilkan form edit produk
+// Tampilkan form edit produk (GET /produk/:id/edit)
 async function editForm(req, res, next) {
   try {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
-      return redirectWithMsg(res, 'error', 'ID produk tidak valid.');
+    const hasil = await pool.query('SELECT * FROM produk WHERE id_produk = $1', [id]);
+
+    if (hasil.rows.length === 0) {
+      return res.redirect('/produk?error=' + encodeURIComponent('Produk tidak ditemukan.'));
     }
 
-    const result = await query(
-      `SELECT id_produk, nama_produk, harga_beli, harga_jual, stok
-       FROM produk
-       WHERE id_produk = $1`,
-      [id]
-    );
-
-    if (result.rowCount === 0) {
-      return redirectWithMsg(res, 'error', 'Produk tidak ditemukan.');
-    }
-
-    return res.render('produk/form', {
+    res.render('produk/form', {
       title: 'Edit Produk',
       mode: 'edit',
-      produk: result.rows[0],
+      produk: hasil.rows[0],
     });
   } catch (err) {
-    return next(err);
+    next(err);
   }
 }
 
-// PUT /produk/:id - Update data produk (C, D)
+// Simpan perubahan produk (PUT /produk/:id)
 async function update(req, res, next) {
   const id = Number(req.params.id);
   const namaProduk = (req.body.nama_produk || '').trim();
@@ -120,69 +95,42 @@ async function update(req, res, next) {
   const hargaJual = Number(req.body.harga_jual);
   const stok = Number(req.body.stok);
 
-  if (!Number.isInteger(id)) {
-    return redirectWithMsg(res, 'error', 'ID produk tidak valid.');
-  }
-  if (!namaProduk) {
-    return redirectWithMsg(res, 'error', 'Nama produk wajib diisi.');
-  }
-  if (Number.isNaN(hargaBeli) || Number.isNaN(hargaJual) || !Number.isInteger(stok)) {
-    return redirectWithMsg(res, 'error', 'Format harga atau stok tidak valid.');
+  if (namaProduk === '') {
+    return res.redirect('/produk?error=' + encodeURIComponent('Nama produk wajib diisi.'));
   }
 
   try {
-    const result = await query(
-      `UPDATE produk
-       SET nama_produk = $1, harga_beli = $2, harga_jual = $3, stok = $4
-       WHERE id_produk = $5
-       RETURNING nama_produk`,
+    await pool.query(
+      'UPDATE produk SET nama_produk = $1, harga_beli = $2, harga_jual = $3, stok = $4 WHERE id_produk = $5',
       [namaProduk, hargaBeli, hargaJual, stok, id]
     );
-
-    if (result.rowCount === 0) {
-      return redirectWithMsg(res, 'error', 'Produk tidak ditemukan.');
-    }
-
-    return redirectWithMsg(res, 'success', `Produk "${result.rows[0].nama_produk}" berhasil diperbarui.`);
+    res.redirect('/produk?success=' + encodeURIComponent('Produk berhasil diperbarui.'));
   } catch (err) {
     if (err.code === '23514') {
-      return redirectWithMsg(
-        res,
-        'error',
-        'Gagal memperbarui: harga beli, harga jual, dan stok tidak boleh bernilai negatif (CHECK constraint).'
+      return res.redirect(
+        '/produk?error=' + encodeURIComponent('Harga beli, harga jual, dan stok tidak boleh negatif.')
       );
     }
-    return next(err);
+    next(err);
   }
 }
 
-// DELETE /produk/:id - Hapus produk (terproteksi FOREIGN KEY ON DELETE RESTRICT)
+// Hapus produk (DELETE /produk/:id)
 async function remove(req, res, next) {
   const id = Number(req.params.id);
-  if (!Number.isInteger(id)) {
-    return redirectWithMsg(res, 'error', 'ID produk tidak valid.');
-  }
 
   try {
-    const result = await query(
-      'DELETE FROM produk WHERE id_produk = $1 RETURNING nama_produk',
-      [id]
-    );
-
-    if (result.rowCount === 0) {
-      return redirectWithMsg(res, 'error', 'Produk tidak ditemukan.');
-    }
-
-    return redirectWithMsg(res, 'success', `Produk "${result.rows[0].nama_produk}" berhasil dihapus.`);
+    await pool.query('DELETE FROM produk WHERE id_produk = $1', [id]);
+    res.redirect('/produk?success=' + encodeURIComponent('Produk berhasil dihapus.'));
   } catch (err) {
+    // Error 23001 / 23503 = produk masih dipakai di tabel transaksi (FOREIGN KEY ON DELETE RESTRICT)
     if (err.code === '23001' || err.code === '23503') {
-      return redirectWithMsg(
-        res,
-        'error',
-        'Produk tidak dapat dihapus karena sudah tercatat pada transaksi pembelian/penjualan (proteksi FOREIGN KEY ON DELETE RESTRICT).'
+      return res.redirect(
+        '/produk?error=' +
+          encodeURIComponent('Produk tidak bisa dihapus karena sudah pernah masuk transaksi.')
       );
     }
-    return next(err);
+    next(err);
   }
 }
 

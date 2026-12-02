@@ -11,7 +11,7 @@
     <form
       method="POST"
       action="/penjualan/<%= penjualan.id_penjualan %>?_method=DELETE"
-      onsubmit="return confirm('Batalkan/hapus penjualan #<%= penjualan.id_penjualan %>? Stok produk akan dikembalikan.');"
+      onsubmit="return confirm('Hapus penjualan #<%= penjualan.id_penjualan %>? Stok produk akan dikembalikan.');"
     >
       <button type="submit" class="btn btn-outline-danger">Hapus</button>
     </form>
@@ -42,7 +42,7 @@
           </tr>
         </thead>
         <tbody>
-          <% items.forEach((it) => { %>
+          <% items.forEach(function (it) { %>
             <tr>
               <td><%= it.nama_produk %></td>
               <td class="text-center"><%= it.jumlah %></td>
@@ -70,7 +70,4 @@
   </div>
 </div>
 
-<div class="d-print-none">
-  <%- include('../partials/sqlLog') %>
-</div>
 <%- include('../partials/footer') %>

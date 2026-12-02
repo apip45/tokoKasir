@@ -27,7 +27,7 @@
             </td>
           </tr>
         <% } else { %>
-          <% penjualanList.forEach((t) => { %>
+          <% penjualanList.forEach(function (t) { %>
             <tr>
               <td>#<%= t.id_penjualan %></td>
               <td><%= formatTanggal(t.tanggal) %></td>
@@ -43,7 +43,7 @@
                   method="POST"
                   action="/penjualan/<%= t.id_penjualan %>?_method=DELETE"
                   class="d-inline"
-                  onsubmit="return confirm('Batalkan/hapus penjualan #<%= t.id_penjualan %>? Stok produk akan dikembalikan.');"
+                  onsubmit="return confirm('Hapus penjualan #<%= t.id_penjualan %>? Stok produk akan dikembalikan.');"
                 >
                   <button type="submit" class="btn btn-sm btn-outline-danger">Hapus</button>
                 </form>
@@ -56,5 +56,4 @@
   </div>
 </div>
 
-<%- include('../partials/sqlLog') %>
 <%- include('../partials/footer') %>

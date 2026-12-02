@@ -40,7 +40,7 @@
                 <td colspan="4" class="text-center text-muted py-4">Produk tidak ditemukan.</td>
               </tr>
             <% } else { %>
-              <% produkList.forEach((p) => { %>
+              <% produkList.forEach(function (p) { %>
                 <tr>
                   <td><%= p.nama_produk %></td>
                   <td class="text-end"><%= formatRupiah(p.harga_jual) %></td>
@@ -123,35 +123,6 @@
             <span class="fw-bold text-muted" id="kembalianDisplay">-</span>
           </div>
 
-          <div class="mb-3 p-2 bg-light border rounded">
-            <div class="fw-semibold small mb-1">Mode Transaksi PostgreSQL (ACID)</div>
-            <div class="form-check">
-              <input
-                class="form-check-input"
-                type="radio"
-                name="mode"
-                id="modeStrict"
-                value="strict"
-                checked
-              />
-              <label class="form-check-label small" for="modeStrict">
-                <strong>Strict (All-or-Nothing)</strong> &mdash; 1 item gagal stok &rarr; <code>ROLLBACK</code> penuh
-              </label>
-            </div>
-            <div class="form-check">
-              <input
-                class="form-check-input"
-                type="radio"
-                name="mode"
-                id="modeSavepoint"
-                value="savepoint"
-              />
-              <label class="form-check-label small" for="modeSavepoint">
-                <strong>Savepoint (Partial Restore)</strong> &mdash; item gagal &rarr; <code>ROLLBACK TO SAVEPOINT</code>, item valid tetap <code>COMMIT</code>
-              </label>
-            </div>
-          </div>
-
           <button type="submit" class="btn btn-success w-100 btn-lg">
             Proses Pembayaran
           </button>
@@ -161,6 +132,5 @@
   </div>
 </div>
 
-<%- include('../partials/sqlLog') %>
 <script src="/js/transaksi.js"></script>
 <%- include('../partials/footer') %>

@@ -1,6 +1,6 @@
 # Rancangan Proyek Akhir Basis Data: Aplikasi Kasir Warung / Toko
 
-Dokumen ini berisi rancangan sederhana untuk proyek akhir mata kuliah **Basis Data**: membangun aplikasi **Kasir Toko** menggunakan **Node.js**, **Express.js**, **EJS**, dan **PostgreSQL** dengan skema database **5 tabel inti yang memenuhi aturan 3NF**, implementasi **CRUD**, serta **Manajemen Transaksi & Prinsip ACID** (`BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `ROLLBACK TO SAVEPOINT` / *restore*, dan `RELEASE SAVEPOINT`).
+Dokumen ini berisi rancangan sederhana untuk proyek akhir mata kuliah **Basis Data**: membangun aplikasi **Kasir Toko** menggunakan **Node.js**, **Express.js**, **EJS**, dan **PostgreSQL** dengan skema database **5 tabel inti yang memenuhi aturan 3NF**, implementasi **CRUD**, serta **Manajemen Transaksi & Prinsip ACID** (`BEGIN`, `SELECT ... FOR UPDATE`, `COMMIT`, dan `ROLLBACK`).
 
 ---
 
@@ -10,7 +10,7 @@ Dokumen ini berisi rancangan sederhana untuk proyek akhir mata kuliah **Basis Da
 - **Tanpa Tampilan Pembeli**: Tidak ada halaman katalog publik, keranjang belanja online, maupun akun khusus untuk pembeli.
 - **Tanpa Login / Multi-Role**: Seluruh fitur langsung dapat diakses melalui satu antarmuka kasir agar tetap sederhana dan fokus pada pengelolaan basis data.
 - **Menu Utama (Navigasi Kasir)**:
-  1. **Kasir (Penjualan)** — mencatat transaksi pembelian pelanggan, memilih mode transaksi (Strict / Savepoint), dan melihat struk.
+  1. **Kasir (Penjualan)** — mencatat transaksi pembelian pelanggan, mengurangi stok otomatis, dan mencetak struk.
   2. **Riwayat Penjualan** — melihat daftar & detail transaksi penjualan serta membatalkan/menghapus transaksi.
   3. **Pembelian (Restock)** — mencatat pembelian barang dari pemasok untuk menambah stok serta melihat riwayatnya.
   4. **Data Produk** — mengelola master barang (CRUD nama, harga beli, harga jual, dan stok).
@@ -24,7 +24,7 @@ Dokumen ini berisi rancangan sederhana untuk proyek akhir mata kuliah **Basis Da
 | **Backend** | Node.js + Express.js | Routing dan penanganan request HTTP. |
 | **View Engine** | EJS (`ejs`) | Merender halaman HTML dinamis dari server. |
 | **Database** | PostgreSQL | RDBMS utama dengan dukungan penuh transaksi ACID dan constraint integritas. |
-| **Driver DB** | `pg` (`node-postgres`) | Menjalankan query SQL langsung serta kendali eksplisit `BEGIN`, `SAVEPOINT`, `ROLLBACK TO SAVEPOINT`, `COMMIT`, dan `ROLLBACK`. |
+| **Driver DB** | `pg` (`node-postgres`) | Menjalankan query SQL langsung serta kendali eksplisit `BEGIN`, `FOR UPDATE`, `COMMIT`, dan `ROLLBACK`. |
 | **Pendukung** | `dotenv`, `method-override` | Konfigurasi `.env` dan dukungan method `PUT` / `DELETE` pada form EJS. |
 | **UI** | Bootstrap 5 (CDN) | Styling antarmuka sederhana tanpa perlu proses build CSS. |
 
@@ -42,8 +42,8 @@ kasirToko/
 │   │   └── db.js                    # Konfigurasi koneksi pg.Pool
 │   ├── controllers/
 │   │   ├── produkController.js      # CRUD Produk
-│   │   ├── pembelianController.js   # Pembelian stok (ACID + SAVEPOINT), Riwayat, Hapus/Batal
-│   │   └── penjualanController.js   # Kasir POS (ACID + SAVEPOINT), Riwayat, Struk, Hapus/Batal
+│   │   ├── pembelianController.js   # Pembelian stok (ACID: BEGIN/COMMIT/ROLLBACK), Riwayat, Hapus/Batal
+│   │   └── penjualanController.js   # Kasir POS (ACID: BEGIN/COMMIT/ROLLBACK), Riwayat, Struk, Hapus/Batal
 │   ├── routes/
 │   │   ├── produkRoutes.js
 │   │   ├── pembelianRoutes.js
@@ -266,7 +266,7 @@ Semua operasi transaksi dijalankan pada **satu koneksi `client = await pool.conn
 
 | Prinsip ACID | Bagian / Lokasi yang Mengimplementasikan | Mekanisme Teknis & Contoh Kasus |
 | :--- | :--- | :--- |
-| **A — Atomicity** *(Semua berhasil atau semua batal)* | - `POST /penjualan` (`penjualanController.js`)<br>- `POST /pembelian` (`pembelianController.js`)<br>- `DELETE /penjualan/:id` (`penjualanController.js`)<br>- `DELETE /pembelian/:id` (`pembelianController.js`) | - Setiap operasi multi-tabel dibungkus `BEGIN ... COMMIT` dan `ROLLBACK` pada blok `catch`.<br>- Pada **penjualan**: insert `penjualan`, insert `detail_penjualan`, dan pengurangan `produk.stok` menyatu. Jika uang kurang atau item gagal (mode *Strict*), `ROLLBACK` membatalkan seluruhnya.<br>- Pada mode **Savepoint**: kegagalan 1 item dibatalkan secara atomik per-subtransaksi lewat `SAVEPOINT` + `ROLLBACK TO SAVEPOINT` (*restore*), sementara item yang sukses tetap di-`COMMIT`.<br>- Pada **hapus pembelian**: jika pengurangan stok balik gagal karena stok bakal minus, penghapusan header/detail ikut dibatalkan (`ROLLBACK`). |
+| **A — Atomicity** *(Semua berhasil atau semua batal)* | - `POST /penjualan` (`penjualanController.js`)<br>- `POST /pembelian` (`pembelianController.js`)<br>- `DELETE /penjualan/:id` (`penjualanController.js`)<br>- `DELETE /pembelian/:id` (`pembelianController.js`) | - Setiap operasi multi-tabel dibungkus `BEGIN ... COMMIT` dan `ROLLBACK` pada blok `catch`.<br>- Pada **penjualan**: insert `penjualan`, insert `detail_penjualan`, dan pengurangan `produk.stok` menyatu. Jika uang kurang atau salah satu item stoknya tidak cukup, `ROLLBACK` membatalkan seluruh transaksi.<br>- Pada **pembelian**: insert `pembelian`, insert `detail_pembelian`, dan penambahan `produk.stok` menyatu. Jika salah satu baris tidak valid, `ROLLBACK` membatalkan seluruhnya.<br>- Pada **hapus pembelian**: jika pengurangan stok balik gagal karena stok bakal minus, penghapusan header/detail ikut dibatalkan (`ROLLBACK`). |
 | **C — Consistency** *(Data selalu valid sesuai aturan)* | - `database/schema.sql` (seluruh 5 tabel inti)<br>- Seluruh endpoint tulis (`POST`/`PUT`/`DELETE` di `produk`, `pembelian`, `penjualan`) | - **Domain & Check Constraint**: `stok >= 0`, `harga_beli >= 0`, `harga_jual >= 0`, `jumlah > 0`, `total >= 0`, `pembayaran >= total` mencegah nilai negatif atau pembayaran kurang.<br>- **Referential Integrity (`FOREIGN KEY`)**: `ON DELETE RESTRICT` menolak `DELETE /produk/:id` jika produk pernah masuk transaksi; `ON DELETE CASCADE` memastikan tidak ada baris detail yatim (*orphan rows*) saat header dihapus.<br>- **Uniqueness**: `UNIQUE (id_penjualan, id_produk)` dan `UNIQUE (id_pembelian, id_produk)` mencegah produk ganda dalam satu nota.<br>- **Konsistensi Nilai Turunan (3NF)**: `subtotal` dan `kembalian` tidak disimpan sebagai kolom fisik melainkan dihitung langsung dari data dasar pada query `SELECT`, sehingga bebas *update anomaly*. |
 | **I — Isolation** *(Transaksi paralel tidak saling mengganggu)* | - `POST /penjualan` (`penjualanController.js`)<br>- `POST /pembelian` (`pembelianController.js`)<br>- `DELETE /penjualan/:id` (`penjualanController.js`)<br>- `DELETE /pembelian/:id` (`pembelianController.js`) | - **Row-Level Locking (`FOR UPDATE`)**: Baris `produk` dikunci dengan `SELECT ... FROM produk WHERE id_produk = $1 FOR UPDATE` sebelum stok diubah, sehingga 2 transaksi kasir bersamaan pada produk berstok `1` tidak bisa sama-sama lolos (*mencegah overselling / lost update*).<br>- **Pencegahan Deadlock**: Daftar item diurutkan `id_produk ASC` sebelum dikunci dengan `FOR UPDATE`.<br>- **Cegah Double Delete**: Header `penjualan`/`pembelian` dikunci dengan `FOR UPDATE` sebelum dihapus agar klik ganda tidak mengembalikan/mengurangi stok dua kali.<br>- **Isolation Level PostgreSQL (`READ COMMITTED`)**: Transaksi lain tidak dapat membaca perubahan sementara yang belum di-`COMMIT` (*no dirty read*). |
 | **D — Durability** *(Data permanen setelah COMMIT)* | - Seluruh operasi tulis yang sukses (`POST`/`PUT`/`DELETE` pada `produk`, `pembelian`, `penjualan`)<br>- Mesin penyimpanan PostgreSQL (WAL) | - Aplikasi hanya merender halaman struk/sukses **setelah** `await client.query('COMMIT')` selesai tanpa error.<br>- Perubahan yang sudah di-`COMMIT` dicatat ke **WAL (*Write-Ahead Log*)** PostgreSQL di disk sehingga tetap utuh walaupun server Node.js/Express dimatikan atau restart. |
@@ -277,65 +277,54 @@ Semua operasi transaksi dijalankan pada **satu koneksi `client = await pool.conn
 | :--- | :--- | :-: | :-: | :-: | :-: | :--- |
 | **Create / Update Produk** (`POST /produk`, `PUT /produk/:id`) | `produkController.js`, `schema.sql` | - | Ya | - | Ya | `CHECK` constraint harga/stok >= 0, simpan permanen di PostgreSQL |
 | **Delete Produk** (`DELETE /produk/:id`) | `produkController.js`, `schema.sql` | - | Ya | - | Ya | `FOREIGN KEY (ON DELETE RESTRICT)` cegah hapus produk bertransaksi |
-| **Create Pembelian / Restock** (`POST /pembelian`) | `pembelianController.js` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE`, `SAVEPOINT`, `ROLLBACK TO SAVEPOINT`, `COMMIT`/`ROLLBACK` |
+| **Create Pembelian / Restock** (`POST /pembelian`) | `pembelianController.js` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE`, `COMMIT`/`ROLLBACK` |
 | **Delete / Batal Pembelian** (`DELETE /pembelian/:id`) | `pembelianController.js` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE`, `CHECK (stok >= 0)`, `ON DELETE CASCADE`, `COMMIT`/`ROLLBACK` |
-| **Create Penjualan / Kasir** (`POST /penjualan`) | `penjualanController.js` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE` (urut ID), `SAVEPOINT`, `ROLLBACK TO SAVEPOINT`, `CHECK (pembayaran >= total)`, `COMMIT`/`ROLLBACK` |
+| **Create Penjualan / Kasir** (`POST /penjualan`) | `penjualanController.js` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE` (urut ID), `CHECK (pembayaran >= total)`, `COMMIT`/`ROLLBACK` |
 | **Delete / Batal Penjualan** (`DELETE /penjualan/:id`) | `penjualanController.js` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE`, kembalikan stok + hapus header/detail, `COMMIT`/`ROLLBACK` |
 | **Read Riwayat & Detail** (`GET /penjualan*`, `GET /pembelian*`) | `penjualanController.js`, `pembelianController.js` | - | Ya | Ya | - | Membaca data ter-`COMMIT` (*no dirty read*) & hitung `subtotal`/`kembalian` langsung di query `SELECT` |
 
 > **Catatan**: Operasi tunggal pada `produk` (`INSERT`/`UPDATE`/`DELETE` satu baris) secara bawaan juga bersifat atomik di PostgreSQL (*implicit single-statement transaction*), sedangkan kolom **A** di atas ditandai **Ya** khusus pada operasi **multi-statement / multi-tabel** yang menerapkan manajemen transaksi eksplisit (`BEGIN ... COMMIT / ROLLBACK`).
 
-### 6.3 Skenario Penggunaan `BEGIN`, `SAVEPOINT`, `ROLLBACK TO SAVEPOINT` (Restore), `RELEASE SAVEPOINT`, `COMMIT`, dan `ROLLBACK`
+### 6.3 Skenario Penggunaan `BEGIN`, `SELECT ... FOR UPDATE`, `COMMIT`, dan `ROLLBACK`
 
 #### A. Transaksi Penjualan Kasir (`POST /penjualan`)
-Halaman kasir menyediakan 2 mode agar mudah mendemonstrasikan `ROLLBACK` penuh vs `SAVEPOINT` + *restore*:
-- **Mode Strict (`ROLLBACK` Penuh)**: Jika 1 item saja stoknya tidak mencukupi -> seluruh transaksi dibatalkan (`ROLLBACK`).
-- **Mode Savepoint (`ROLLBACK TO SAVEPOINT` / Restore)**: Setiap item memakai `SAVEPOINT sp_item_n`. Jika ada item yang stoknya kurang -> sistem melakukan `ROLLBACK TO SAVEPOINT sp_item_n` (*restore* khusus item gagal), sedangkan item lain yang valid tetap lanjut sampai `COMMIT`.
+Seluruh rangkaian penjualan berjalan secara atomik (*all-or-nothing*): jika ada 1 item yang stoknya kurang atau uang bayar kurang dari total, seluruh perubahan dibatalkan lewat `ROLLBACK`.
 
 ```mermaid
 flowchart TD
     Start(["POST /penjualan"]) --> Begin["BEGIN"]
     Begin --> InsertHeader["INSERT INTO penjualan (total=0, pembayaran)"]
     InsertHeader --> Loop{"Proses setiap item (urut id_produk ASC)"}
-    Loop --> SP["SAVEPOINT sp_item_n"]
-    SP --> Lock["SELECT stok, harga_jual FROM produk WHERE id_produk=$1 FOR UPDATE"]
+    Loop --> Lock["SELECT stok, harga_jual FROM produk WHERE id_produk=$1 FOR UPDATE"]
     Lock --> Check{"Produk ada & stok >= jumlah?"}
 
     Check -- Ya --> UpdateStok["UPDATE produk SET stok = stok - jumlah"]
     UpdateStok --> InsertDetail["INSERT INTO detail_penjualan"]
-    InsertDetail --> Rel["RELEASE SAVEPOINT sp_item_n"]
-    Rel --> Next{"Masih ada item?"}
+    InsertDetail --> Next{"Masih ada item?"}
 
-    Check -- Tidak --> Mode{"Mode Savepoint?"}
-    Mode -- "Tidak (Strict)" --> RB1["ROLLBACK penuh"]
+    Check -- Tidak --> RB1["ROLLBACK"]
     RB1 --> Fail(["Gagal: seluruh transaksi dibatalkan"])
 
-    Mode -- "Ya (Savepoint)" --> Restore["ROLLBACK TO SAVEPOINT sp_item_n (Restore)"]
-    Restore --> Skip["Catat item dilewati & lanjut item berikutnya"]
-    Skip --> Next
-
     Next -- Ya --> Loop
-    Next -- Tidak --> ValidFinal{"Ada item valid & pembayaran >= total?"}
+    Next -- Tidak --> UpdateTotal["UPDATE penjualan SET total = $1 (CHECK pembayaran >= total)"]
+    UpdateTotal --> CheckPay{"Berhasil tanpa error?"}
 
-    ValidFinal -- Tidak --> RB2["ROLLBACK penuh"]
+    CheckPay -- Tidak --> RB2["ROLLBACK"]
     RB2 --> Fail
 
-    ValidFinal -- Ya --> UpdateTotal["UPDATE penjualan SET total = $1"]
-    UpdateTotal --> Commit["COMMIT"]
-    Commit --> Ok(["Sukses: tampilkan detail struk + log langkah SQL"])
+    CheckPay -- Ya --> Commit["COMMIT"]
+    Commit --> Ok(["Sukses: tampilkan detail struk"])
 ```
 
 #### B. Transaksi Pembelian Stok (`POST /pembelian`)
 Menerapkan pola transaksi yang sama untuk barang masuk dari pemasok:
 1. `BEGIN` -> insert header `pembelian` (`total = 0`).
-2. Untuk setiap barang yang dibeli:
-   - `SAVEPOINT sp_beli_n`
+2. Untuk setiap barang yang dibeli (urut `id_produk ASC`):
    - Kunci produk (`SELECT id_produk FROM produk WHERE id_produk = $1 FOR UPDATE`).
    - `INSERT INTO detail_pembelian (id_pembelian, id_produk, jumlah, harga_beli)`.
    - `UPDATE produk SET stok = stok + $1, harga_beli = $2 WHERE id_produk = $3`.
-   - Jika valid: `RELEASE SAVEPOINT sp_beli_n`.
-   - Jika ada baris input tidak valid (misal jumlah `<= 0`, harga negatif, atau produk tidak ditemukan): pada mode *Savepoint* lakukan **`ROLLBACK TO SAVEPOINT sp_beli_n`** (*restore*) lalu lanjut item berikutnya; pada mode *Strict* lakukan **`ROLLBACK`** penuh.
-3. Update `pembelian.total` lalu **`COMMIT`** (atau **`ROLLBACK`** jika tidak ada item valid).
+   - Jika ada baris input tidak valid (misal jumlah `<= 0`, harga negatif, produk duplikat, atau tidak ditemukan), langsung **`ROLLBACK`** penuh.
+3. Update `pembelian.total` lalu **`COMMIT`**.
 
 #### C. Hapus / Pembatalan Transaksi (`DELETE /penjualan/:id` dan `DELETE /pembelian/:id`)
 - **Hapus Penjualan**: `BEGIN` -> kunci header `penjualan` (`FOR UPDATE`) -> ambil semua `detail_penjualan` -> kunci & kembalikan stok (`UPDATE produk SET stok = stok + jumlah`) -> `DELETE FROM penjualan` (otomatis menghapus `detail_penjualan` via `ON DELETE CASCADE`) -> `COMMIT`.
@@ -356,11 +345,11 @@ Menerapkan pola transaksi yang sama untuk barang masuk dari pemasok:
 | | `DELETE /produk/:id` | **Delete** produk (ditolak FK jika pernah masuk transaksi) | C, D | Redirect `/produk` |
 | **Pembelian** | `GET /pembelian` | **Read** riwayat pembelian stok | C, I | `pembelian/index.ejs` |
 | | `GET /pembelian/tambah` | Form input pembelian multi-barang | - | `pembelian/create.ejs` |
-| | `POST /pembelian` | **Create** pembelian + tambah stok (`BEGIN`, `FOR UPDATE`, `SAVEPOINT`, `RESTORE`, `COMMIT`/`ROLLBACK`) | **A, C, I, D** | Detail pembelian + Log SQL |
+| | `POST /pembelian` | **Create** pembelian + tambah stok (`BEGIN`, `FOR UPDATE`, `COMMIT`/`ROLLBACK`) | **A, C, I, D** | Detail pembelian |
 | | `GET /pembelian/:id` | **Read** detail pembelian (`JOIN produk` + hitung `subtotal`) | C, I | `pembelian/detail.ejs` |
 | | `DELETE /pembelian/:id` | **Delete** pembelian & kurangi stok balik (`BEGIN`, `FOR UPDATE`, `COMMIT`/`ROLLBACK`) | **A, C, I, D** | Redirect `/pembelian` |
-| **Penjualan (Kasir)** | `GET /penjualan/kasir` | Halaman Kasir POS (keranjang, pilih mode Strict/Savepoint, bayar) | - | `penjualan/kasir.ejs` |
-| | `POST /penjualan` | **Create** penjualan + kurangi stok (`BEGIN`, `FOR UPDATE`, `SAVEPOINT`, `RESTORE`, `COMMIT`/`ROLLBACK`) | **A, C, I, D** | Detail struk + Log SQL |
+| **Penjualan (Kasir)** | `GET /penjualan/kasir` | Halaman Kasir POS (keranjang, pembayaran) | - | `penjualan/kasir.ejs` |
+| | `POST /penjualan` | **Create** penjualan + kurangi stok (`BEGIN`, `FOR UPDATE`, `COMMIT`/`ROLLBACK`) | **A, C, I, D** | Detail struk |
 | | `GET /penjualan` | **Read** riwayat penjualan (hitung `kembalian` di query `SELECT`) | C, I | `penjualan/index.ejs` |
 | | `GET /penjualan/:id` | **Read** detail struk (`JOIN produk` + hitung `subtotal` & `kembalian`) | C, I | `penjualan/detail.ejs` |
 | | `DELETE /penjualan/:id` | **Delete** / batalkan penjualan & kembalikan stok (`BEGIN`, `FOR UPDATE`, `COMMIT`/`ROLLBACK`) | **A, C, I, D** | Redirect `/penjualan` |
@@ -372,9 +361,9 @@ Menerapkan pola transaksi yang sama untuk barang masuk dari pemasok:
 1. **Penjelasan Normalisasi 3NF**: Tunjukkan 5 tabel murni di `schema.sql` dan jelaskan penghapusan atribut turunan (`subtotal`, `kembalian`) dari tabel fisik yang dihitung langsung pada query `SELECT`.
 2. **Demo CRUD Produk**: Tambah, ubah, dan hapus produk, serta tunjukkan proteksi `FOREIGN KEY (ON DELETE RESTRICT)` saat menghapus produk yang sudah pernah terjual.
 3. **Demo Alur Pembelian -> Stok Bertambah**: Input transaksi pembelian 2 barang -> stok di tabel `produk` otomatis bertambah. Coba juga hapus pembelian setelah sebagian barang terjual -> `CHECK (stok >= 0)` memicu `ROLLBACK`.
-4. **Demo Penjualan Mode Strict (`BEGIN` -> `ROLLBACK`)**: Checkout 2 barang di mana 1 barang stoknya kurang (atau uang bayar kurang dari total) -> seluruh transaksi batal, stok barang pertama tidak berubah.
-5. **Demo Penjualan Mode Savepoint (`SAVEPOINT` -> `ROLLBACK TO SAVEPOINT` -> `COMMIT`)**: Checkout 2 barang (barang A stok cukup, barang B stok kurang) -> barang B di-*restore*, barang A tetap tersimpan hingga `COMMIT`, lengkap dengan tampilan **Log Langkah SQL** di halaman detail struk.
-6. **Demo Isolation (`SELECT ... FOR UPDATE`)**: Jalankan skrip uji kecil yang mengirim 2 request pembelian kasir bersamaan untuk barang berstok `1` -> hanya 1 transaksi berhasil (`COMMIT`), 1 gagal (`ROLLBACK`), stok akhir tepat `0`.
+4. **Demo Penjualan (`BEGIN` -> `ROLLBACK`)**: Checkout 2 barang di mana 1 barang stoknya kurang (atau uang bayar kurang dari total) -> seluruh transaksi batal (`ROLLBACK`), stok barang pertama tidak berubah.
+5. **Demo Penjualan Sukses (`BEGIN` -> `COMMIT`)**: Checkout barang dengan stok & pembayaran cukup -> stok berkurang otomatis, struk tampil dan siap cetak.
+6. **Demo Isolation (`SELECT ... FOR UPDATE`)**: Jalankan `npm run test:acid` yang mengirim 5 request pembelian kasir bersamaan untuk barang berstok `1` -> tepat 1 transaksi berhasil (`COMMIT`), 4 gagal (`ROLLBACK`), stok akhir tepat `0`.
 
 ---
 
@@ -383,5 +372,5 @@ Menerapkan pola transaksi yang sama untuk barang masuk dari pemasok:
 1. **Setup Proyek & Koneksi DB**: Buat `package.json`, install 5 paket (`express`, `ejs`, `pg`, `dotenv`, `method-override`), buat `.env.example` dan `src/config/db.js`.
 2. **Database PostgreSQL**: Buat dan jalankan `database/schema.sql` (5 tabel murni 3NF) dan `database/seed.sql`.
 3. **Modul CRUD Produk**: Implementasi routes, controller, dan views EJS untuk `produk`.
-4. **Modul Transaksi Pembelian & Penjualan (ACID + Savepoint)**: Implementasi routes, controller, script keranjang `transaksi.js`, serta views EJS lengkap dengan panel **Log SQL Transaksi**.
-5. **Pengujian CRUD & Simulasi ACID**: Uji manual melalui browser dan uji *concurrency* dengan skrip Node.js.
+4. **Modul Transaksi Pembelian & Penjualan (ACID)**: Implementasi routes, controller, script keranjang `transaksi.js`, serta views EJS.
+5. **Pengujian CRUD & Simulasi ACID**: Uji manual melalui browser dan uji *concurrency* dengan `npm run test:acid`.

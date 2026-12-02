@@ -38,49 +38,10 @@
     </div>
   </div>
 
-  <div class="card mb-3">
-    <div class="card-body">
-      <div class="row g-3 align-items-center">
-        <div class="col-md-8">
-          <label class="form-label fw-semibold mb-1">Mode Transaksi PostgreSQL (ACID)</label>
-          <div class="d-flex flex-wrap gap-3">
-            <div class="form-check">
-              <input
-                class="form-check-input"
-                type="radio"
-                name="mode"
-                id="modeBeliStrict"
-                value="strict"
-                checked
-              />
-              <label class="form-check-label" for="modeBeliStrict">
-                <strong>Strict</strong> (1 baris gagal &rarr; <code>ROLLBACK</code> semua)
-              </label>
-            </div>
-            <div class="form-check">
-              <input
-                class="form-check-input"
-                type="radio"
-                name="mode"
-                id="modeBeliSavepoint"
-                value="savepoint"
-              />
-              <label class="form-check-label" for="modeBeliSavepoint">
-                <strong>Savepoint</strong> (baris gagal &rarr; <code>ROLLBACK TO SAVEPOINT</code>, baris lain tetap <code>COMMIT</code>)
-              </label>
-            </div>
-          </div>
-          <div class="form-text">
-            Tip demo: coba masukkan 1 baris dengan jumlah <code>0</code> / harga negatif / produk sama dua kali untuk melihat perbedaan mode Strict dan Savepoint.
-          </div>
-        </div>
-        <div class="col-md-4 text-md-end">
-          <button type="submit" class="btn btn-primary btn-lg">
-            Simpan Pembelian
-          </button>
-        </div>
-      </div>
-    </div>
+  <div class="text-end">
+    <button type="submit" class="btn btn-primary btn-lg">
+      Simpan Pembelian
+    </button>
   </div>
 </form>
 
@@ -89,7 +50,7 @@
     <td>
       <select class="form-select beli-produk">
         <option value="">-- Pilih Produk --</option>
-        <% produkList.forEach((p) => { %>
+        <% produkList.forEach(function (p) { %>
           <option value="<%= p.id_produk %>" data-harga-beli="<%= p.harga_beli %>">
             <%= p.nama_produk %> (Stok: <%= p.stok %>)
           </option>
@@ -109,6 +70,5 @@
   </tr>
 </template>
 
-<%- include('../partials/sqlLog') %>
 <script src="/js/transaksi.js"></script>
 <%- include('../partials/footer') %>
