@@ -3,12 +3,17 @@ const { Pool } = require('pg');
 const app = require('../server');
 const pool = require('../src/config/db');
 
-// Helper untuk mengirim POST form seperti dari browser
-async function kirimForm(baseUrl, alamat, dataForm) {
+// Helper untuk mengirim POST form HTML (mendukung banyak field dengan name sama seperti form 3 baris)
+async function kirimForm(baseUrl, alamat, daftarField) {
+  const params = new URLSearchParams();
+  for (let i = 0; i < daftarField.length; i++) {
+    params.append(daftarField[i][0], String(daftarField[i][1]));
+  }
+
   const res = await fetch(baseUrl + alamat, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(dataForm),
+    body: params,
     redirect: 'manual',
   });
   const location = decodeURIComponent(res.headers.get('location') || '');
@@ -30,18 +35,14 @@ async function jalankanTes() {
   const idProdukTes = [];
 
   try {
-    console.log('=== MULAI PENGUJIAN CRUD & PRINSIP ACID (BEGIN / COMMIT / ROLLBACK) ===\n');
+    console.log('=== MULAI PENGUJIAN CRUD & PRINSIP ACID (VERSI SIMPLE) ===\n');
 
-    // 1. Cek semua halaman EJS bisa dibuka
-    const halaman = [
-      '/health',
-      '/produk',
-      '/produk/tambah',
-      '/pembelian',
-      '/pembelian/tambah',
-      '/penjualan/kasir',
-      '/penjualan',
-    ];
+    // 1. Cek redirect beranda & semua halaman EJS
+    const resRoot = await fetch(baseUrl + '/', { redirect: 'manual' });
+    assert.strictEqual(resRoot.status, 302);
+    assert.strictEqual(resRoot.headers.get('location'), '/penjualan');
+
+    const halaman = ['/health', '/produk', '/produk/tambah', '/pembelian', '/penjualan', '/penjualan/riwayat'];
     for (let i = 0; i < halaman.length; i++) {
       const r = await fetch(baseUrl + halaman[i]);
       assert.strictEqual(r.status, 200, 'Halaman ' + halaman[i] + ' harus status 200');
@@ -66,13 +67,15 @@ async function jalankanTes() {
 
     // 2. Uji ATOMICITY: 1 item stok kurang -> ROLLBACK penuh
     const jumlahAwal = Number((await pool.query('SELECT COUNT(*) FROM penjualan')).rows[0].count);
-    const resStokKurang = await kirimForm(baseUrl, '/penjualan', {
-      pembayaran: '100000',
-      items: JSON.stringify([
-        { id_produk: idA, jumlah: 2 }, // stok cukup (5)
-        { id_produk: idB, jumlah: 5 }, // stok kurang (2)
-      ]),
-    });
+    const resStokKurang = await kirimForm(baseUrl, '/penjualan', [
+      ['id_produk', idA],
+      ['jumlah', 2], // stok cukup (5)
+      ['id_produk', idB],
+      ['jumlah', 5], // stok kurang (2)
+      ['id_produk', ''],
+      ['jumlah', 1],
+      ['pembayaran', 100000],
+    ]);
     assert.strictEqual(resStokKurang.status, 302);
     assert(resStokKurang.location.includes('ROLLBACK'), 'Harus memicu ROLLBACK');
     assert.strictEqual(await ambilStok(idA), 5, 'Stok produk A tidak boleh berubah setelah ROLLBACK');
@@ -82,24 +85,31 @@ async function jalankanTes() {
     console.log('[PASS] 2. Atomicity: 1 item stok kurang -> ROLLBACK penuh, stok & tabel tetap utuh');
 
     // 3. Uji CONSISTENCY + ATOMICITY: uang bayar kurang -> ditolak CHECK & ROLLBACK
-    const resKurangBayar = await kirimForm(baseUrl, '/penjualan', {
-      pembayaran: '20000', // total seharusnya 30.000
-      items: JSON.stringify([{ id_produk: idA, jumlah: 2 }]),
-    });
+    const resKurangBayar = await kirimForm(baseUrl, '/penjualan', [
+      ['id_produk', idA],
+      ['jumlah', 2], // total 30.000
+      ['pembayaran', 20000], // kurang bayar
+    ]);
     assert(resKurangBayar.location.includes('ROLLBACK'));
     assert(resKurangBayar.location.includes('kurang'));
     assert.strictEqual(await ambilStok(idA), 5, 'Stok produk A harus tetap 5');
     console.log('[PASS] 3. Consistency (CHECK pembayaran >= total): kurang bayar di-ROLLBACK');
 
     // 4. Uji Penjualan Sukses (COMMIT) + Hitung 3NF (subtotal & kembalian)
-    const resSukses = await kirimForm(baseUrl, '/penjualan', {
-      pembayaran: '50000',
-      items: JSON.stringify([{ id_produk: idA, jumlah: 2 }]),
-    });
+    const resSukses = await kirimForm(baseUrl, '/penjualan', [
+      ['id_produk', idA],
+      ['jumlah', 2],
+      ['id_produk', ''],
+      ['jumlah', 1],
+      ['pembayaran', 50000],
+    ]);
     assert(resSukses.location.includes('success='), 'Penjualan valid harus sukses: ' + resSukses.location);
     const idJual1 = Number(resSukses.location.match(/\/penjualan\/(\d+)/)[1]);
     idPenjualanTes.push(idJual1);
     assert.strictEqual(await ambilStok(idA), 3, 'Stok A harus berkurang 5 -> 3');
+
+    const resStruk = await fetch(baseUrl + '/penjualan/' + idJual1);
+    assert.strictEqual(resStruk.status, 200);
 
     const cekNota = await pool.query(
       'SELECT total, pembayaran, (pembayaran - total) AS kembalian FROM penjualan WHERE id_penjualan = $1',
@@ -113,42 +123,51 @@ async function jalankanTes() {
       [idJual1]
     );
     assert.strictEqual(Number(cekDetail.rows[0].subtotal), 30000);
-    console.log('[PASS] 4. Penjualan sukses (COMMIT) & perhitungan 3NF akurat');
+    console.log('[PASS] 4. Penjualan sukses (COMMIT), render struk 200 & perhitungan 3NF akurat');
 
     // 5. Uji CONSISTENCY (FOREIGN KEY ON DELETE RESTRICT): produk bertransaksi tidak bisa dihapus
-    const resHapusProduk = await kirimForm(baseUrl, '/produk/' + idA + '?_method=DELETE', {});
+    const resHapusProduk = await kirimForm(baseUrl, '/produk/' + idA + '?_method=DELETE', []);
     assert(resHapusProduk.location.includes('error='), 'Produk yang punya transaksi tidak boleh dihapus');
     console.log('[PASS] 5. Consistency (FOREIGN KEY ON DELETE RESTRICT): produk bertransaksi terlindungi');
 
     // 6. Uji Pembelian (COMMIT) + Hapus Pembelian (ROLLBACK saat stok minus, COMMIT saat aman)
-    const resBeli = await kirimForm(baseUrl, '/pembelian', {
-      items: JSON.stringify([{ id_produk: idB, jumlah: 3, harga_beli: 5500 }]),
-    });
-    assert(resBeli.location.includes('success='));
+    const resBeli = await kirimForm(baseUrl, '/pembelian', [
+      ['id_produk', idB],
+      ['jumlah', 3],
+      ['harga_beli', 5500],
+      ['id_produk', ''],
+      ['jumlah', 1],
+      ['harga_beli', ''],
+    ]);
+    assert(resBeli.location.includes('success='), 'Pembelian valid harus sukses: ' + resBeli.location);
     const idBeli1 = Number(resBeli.location.match(/\/pembelian\/(\d+)/)[1]);
     idPembelianTes.push(idBeli1);
     assert.strictEqual(await ambilStok(idB), 5, 'Stok B harus naik 2 -> 5');
 
+    const resDetailBeli = await fetch(baseUrl + '/pembelian/' + idBeli1);
+    assert.strictEqual(resDetailBeli.status, 200);
+
     // Jual produk B sebanyak 4 sehingga stok tinggal 1
-    const resJualB = await kirimForm(baseUrl, '/penjualan', {
-      pembayaran: '40000',
-      items: JSON.stringify([{ id_produk: idB, jumlah: 4 }]),
-    });
+    const resJualB = await kirimForm(baseUrl, '/penjualan', [
+      ['id_produk', idB],
+      ['jumlah', 4],
+      ['pembayaran', 40000],
+    ]);
     const idJualB = Number(resJualB.location.match(/\/penjualan\/(\d+)/)[1]);
     idPenjualanTes.push(idJualB);
     assert.strictEqual(await ambilStok(idB), 1);
 
     // Coba hapus pembelian (ingin kurangi stok 3 dari sisa 1) -> harus ROLLBACK!
-    const resHapusBeliGagal = await kirimForm(baseUrl, '/pembelian/' + idBeli1 + '?_method=DELETE', {});
+    const resHapusBeliGagal = await kirimForm(baseUrl, '/pembelian/' + idBeli1 + '?_method=DELETE', []);
     assert(resHapusBeliGagal.location.includes('ROLLBACK'));
     assert.strictEqual(await ambilStok(idB), 1, 'Stok B harus tetap 1 setelah ROLLBACK');
 
     // Hapus penjualan B dulu (stok kembali 5), lalu hapus pembelian B (stok kembali 2)
-    await kirimForm(baseUrl, '/penjualan/' + idJualB + '?_method=DELETE', {});
+    await kirimForm(baseUrl, '/penjualan/' + idJualB + '?_method=DELETE', []);
     assert.strictEqual(await ambilStok(idB), 5);
     idPenjualanTes.splice(idPenjualanTes.indexOf(idJualB), 1);
 
-    const resHapusBeliOk = await kirimForm(baseUrl, '/pembelian/' + idBeli1 + '?_method=DELETE', {});
+    const resHapusBeliOk = await kirimForm(baseUrl, '/pembelian/' + idBeli1 + '?_method=DELETE', []);
     assert(resHapusBeliOk.location.includes('success='));
     assert.strictEqual(await ambilStok(idB), 2);
     idPembelianTes.splice(idPembelianTes.indexOf(idBeli1), 1);
@@ -158,10 +177,11 @@ async function jalankanTes() {
     const daftarRequest = [];
     for (let i = 0; i < 5; i++) {
       daftarRequest.push(
-        kirimForm(baseUrl, '/penjualan', {
-          pembayaran: '15000',
-          items: JSON.stringify([{ id_produk: idRace, jumlah: 1 }]),
-        })
+        kirimForm(baseUrl, '/penjualan', [
+          ['id_produk', idRace],
+          ['jumlah', 1],
+          ['pembayaran', 15000],
+        ])
       );
     }
     const hasilParalel = await Promise.all(daftarRequest);
@@ -209,10 +229,10 @@ async function jalankanTes() {
   } finally {
     // Bersihkan semua data uji sementara
     for (let i = 0; i < idPenjualanTes.length; i++) {
-      await kirimForm(baseUrl, '/penjualan/' + idPenjualanTes[i] + '?_method=DELETE', {}).catch(() => {});
+      await kirimForm(baseUrl, '/penjualan/' + idPenjualanTes[i] + '?_method=DELETE', []).catch(() => {});
     }
     for (let i = 0; i < idPembelianTes.length; i++) {
-      await kirimForm(baseUrl, '/pembelian/' + idPembelianTes[i] + '?_method=DELETE', {}).catch(() => {});
+      await kirimForm(baseUrl, '/pembelian/' + idPembelianTes[i] + '?_method=DELETE', []).catch(() => {});
     }
     for (let i = 0; i < idProdukTes.length; i++) {
       await pool.query('DELETE FROM produk WHERE id_produk = $1', [idProdukTes[i]]).catch(() => {});

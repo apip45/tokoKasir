@@ -1,7 +1,7 @@
 const pool = require('../config/db');
 
-// Tampilkan daftar produk (GET /produk)
-async function index(req, res, next) {
+// GET /produk - Menampilkan daftar produk & pencarian
+async function daftarProduk(req, res) {
   try {
     const cari = (req.query.q || '').trim();
     let hasil;
@@ -16,19 +16,20 @@ async function index(req, res, next) {
     }
 
     res.render('produk/index', {
-      title: 'Data Produk',
       produkList: hasil.rows,
       q: cari,
+      success: req.query.success || '',
+      error: req.query.error || '',
     });
   } catch (err) {
-    next(err);
+    console.error(err);
+    res.status(500).send('Terjadi kesalahan: ' + err.message);
   }
 }
 
-// Tampilkan form tambah produk (GET /produk/tambah)
-function createForm(req, res) {
+// GET /produk/tambah - Menampilkan form tambah produk
+function formTambah(req, res) {
   res.render('produk/form', {
-    title: 'Tambah Produk',
     mode: 'create',
     produk: {
       nama_produk: '',
@@ -39,8 +40,8 @@ function createForm(req, res) {
   });
 }
 
-// Simpan produk baru (POST /produk)
-async function create(req, res, next) {
+// POST /produk - Menyimpan produk baru
+async function tambahProduk(req, res) {
   const namaProduk = (req.body.nama_produk || '').trim();
   const hargaBeli = Number(req.body.harga_beli);
   const hargaJual = Number(req.body.harga_jual);
@@ -57,18 +58,19 @@ async function create(req, res, next) {
     );
     res.redirect('/produk?success=' + encodeURIComponent('Produk berhasil ditambahkan.'));
   } catch (err) {
-    // Error 23514 = melanggar CHECK constraint (harga/stok negatif)
+    // Kode 23514 = pelanggaran CHECK constraint (harga / stok negatif)
     if (err.code === '23514') {
       return res.redirect(
         '/produk?error=' + encodeURIComponent('Harga beli, harga jual, dan stok tidak boleh negatif.')
       );
     }
-    next(err);
+    console.error(err);
+    res.redirect('/produk?error=' + encodeURIComponent('Gagal menambah produk: ' + err.message));
   }
 }
 
-// Tampilkan form edit produk (GET /produk/:id/edit)
-async function editForm(req, res, next) {
+// GET /produk/:id/edit - Menampilkan form edit produk
+async function formEdit(req, res) {
   try {
     const id = Number(req.params.id);
     const hasil = await pool.query('SELECT * FROM produk WHERE id_produk = $1', [id]);
@@ -78,17 +80,17 @@ async function editForm(req, res, next) {
     }
 
     res.render('produk/form', {
-      title: 'Edit Produk',
       mode: 'edit',
       produk: hasil.rows[0],
     });
   } catch (err) {
-    next(err);
+    console.error(err);
+    res.status(500).send('Terjadi kesalahan: ' + err.message);
   }
 }
 
-// Simpan perubahan produk (PUT /produk/:id)
-async function update(req, res, next) {
+// PUT /produk/:id - Menyimpan perubahan data produk
+async function editProduk(req, res) {
   const id = Number(req.params.id);
   const namaProduk = (req.body.nama_produk || '').trim();
   const hargaBeli = Number(req.body.harga_beli);
@@ -111,34 +113,36 @@ async function update(req, res, next) {
         '/produk?error=' + encodeURIComponent('Harga beli, harga jual, dan stok tidak boleh negatif.')
       );
     }
-    next(err);
+    console.error(err);
+    res.redirect('/produk?error=' + encodeURIComponent('Gagal memperbarui produk: ' + err.message));
   }
 }
 
-// Hapus produk (DELETE /produk/:id)
-async function remove(req, res, next) {
+// DELETE /produk/:id - Menghapus produk
+async function hapusProduk(req, res) {
   const id = Number(req.params.id);
 
   try {
     await pool.query('DELETE FROM produk WHERE id_produk = $1', [id]);
     res.redirect('/produk?success=' + encodeURIComponent('Produk berhasil dihapus.'));
   } catch (err) {
-    // Error 23001 / 23503 = produk masih dipakai di tabel transaksi (FOREIGN KEY ON DELETE RESTRICT)
+    // Kode 23001 / 23503 = produk masih dipakai di transaksi (FOREIGN KEY ON DELETE RESTRICT)
     if (err.code === '23001' || err.code === '23503') {
       return res.redirect(
         '/produk?error=' +
           encodeURIComponent('Produk tidak bisa dihapus karena sudah pernah masuk transaksi.')
       );
     }
-    next(err);
+    console.error(err);
+    res.redirect('/produk?error=' + encodeURIComponent('Gagal menghapus produk: ' + err.message));
   }
 }
 
 module.exports = {
-  index,
-  createForm,
-  create,
-  editForm,
-  update,
-  remove,
+  daftarProduk,
+  formTambah,
+  tambahProduk,
+  formEdit,
+  editProduk,
+  hapusProduk,
 };

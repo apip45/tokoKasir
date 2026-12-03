@@ -1,9 +1,10 @@
 const pool = require('../config/db');
 
-// Tampilkan riwayat pembelian (GET /pembelian)
-async function index(req, res, next) {
+// GET /pembelian - Menampilkan form restock & riwayat pembelian
+async function halamanPembelian(req, res) {
   try {
-    const hasil = await pool.query(`
+    const produk = await pool.query('SELECT * FROM produk ORDER BY nama_produk ASC');
+    const riwayat = await pool.query(`
       SELECT
         p.id_pembelian,
         p.tanggal,
@@ -16,46 +17,45 @@ async function index(req, res, next) {
     `);
 
     res.render('pembelian/index', {
-      title: 'Riwayat Pembelian (Restock)',
-      pembelianList: hasil.rows,
-    });
-  } catch (err) {
-    next(err);
-  }
-}
-
-// Tampilkan form tambah pembelian (GET /pembelian/tambah)
-async function createForm(req, res, next) {
-  try {
-    const produk = await pool.query('SELECT * FROM produk ORDER BY nama_produk ASC');
-    res.render('pembelian/create', {
-      title: 'Tambah Pembelian (Restock)',
       produkList: produk.rows,
+      pembelianList: riwayat.rows,
+      success: req.query.success || '',
+      error: req.query.error || '',
     });
   } catch (err) {
-    next(err);
+    console.error(err);
+    res.status(500).send('Terjadi kesalahan: ' + err.message);
   }
 }
 
-// Simpan pembelian baru menggunakan transaksi ACID (BEGIN - COMMIT / ROLLBACK)
-async function create(req, res) {
-  // Ambil daftar barang yang dikirim dari form (format JSON string)
-  let items = [];
-  try {
-    items = JSON.parse(req.body.items || '[]');
-  } catch (e) {
-    items = [];
+// POST /pembelian - Menyimpan pembelian baru menggunakan transaksi ACID (BEGIN - COMMIT / ROLLBACK)
+async function tambahPembelian(req, res) {
+  // Ambil input dari baris-baris form HTML (bisa berupa 1 nilai string atau array)
+  const daftarId = Array.isArray(req.body.id_produk) ? req.body.id_produk : [req.body.id_produk];
+  const daftarJumlah = Array.isArray(req.body.jumlah) ? req.body.jumlah : [req.body.jumlah];
+  const daftarHarga = Array.isArray(req.body.harga_beli)
+    ? req.body.harga_beli
+    : [req.body.harga_beli];
+
+  // Kumpulkan hanya baris yang produknya dipilih
+  const items = [];
+  for (let i = 0; i < daftarId.length; i++) {
+    if (daftarId[i] && daftarId[i] !== '') {
+      items.push({
+        id_produk: Number(daftarId[i]),
+        jumlah: Number(daftarJumlah[i]),
+        harga_beli_input: daftarHarga[i],
+      });
+    }
   }
 
   if (items.length === 0) {
-    return res.redirect(
-      '/pembelian/tambah?error=' + encodeURIComponent('Pilih minimal 1 produk yang dibeli.')
-    );
+    return res.redirect('/pembelian?error=' + encodeURIComponent('Pilih minimal 1 produk yang dibeli.'));
   }
 
-  // Urutkan berdasarkan id_produk agar urutan penguncian FOR UPDATE selalu sama (cegah deadlock)
+  // Urutkan berdasarkan id_produk ASC agar urutan lock FOR UPDATE konsisten (cegah deadlock)
   items.sort(function (a, b) {
-    return Number(a.id_produk) - Number(b.id_produk);
+    return a.id_produk - b.id_produk;
   });
 
   const client = await pool.connect();
@@ -64,7 +64,7 @@ async function create(req, res) {
     // 1. Mulai transaksi
     await client.query('BEGIN');
 
-    // 2. Simpan header pembelian dengan total awal 0
+    // 2. Buat header pembelian awal (total 0 dulu untuk mendapatkan id_pembelian)
     const hasilHeader = await client.query(
       'INSERT INTO pembelian (total) VALUES (0) RETURNING id_pembelian'
     );
@@ -74,30 +74,41 @@ async function create(req, res) {
 
     // 3. Proses setiap barang yang dibeli
     for (let i = 0; i < items.length; i++) {
-      const idProduk = Number(items[i].id_produk);
-      const jumlah = Number(items[i].jumlah);
-      const hargaBeli = Number(items[i].harga_beli);
+      const idProduk = items[i].id_produk;
+      const jumlah = items[i].jumlah;
 
-      if (!idProduk || jumlah <= 0 || hargaBeli < 0) {
-        throw new Error('Data produk, jumlah (> 0), atau harga beli tidak valid.');
+      if (!idProduk || jumlah <= 0) {
+        throw new Error('Produk tidak valid atau jumlah harus lebih dari 0.');
       }
 
       // Kunci baris produk selama transaksi berlangsung (Isolation)
       const cekProduk = await client.query(
-        'SELECT id_produk, nama_produk FROM produk WHERE id_produk = $1 FOR UPDATE',
+        'SELECT id_produk, nama_produk, harga_beli FROM produk WHERE id_produk = $1 FOR UPDATE',
         [idProduk]
       );
       if (cekProduk.rows.length === 0) {
         throw new Error('Produk tidak ditemukan.');
       }
 
-      // Simpan rincian pembelian (tanpa kolom subtotal agar memenuhi 3NF)
+      // Jika harga beli tidak diisi di form, otomatis pakai harga beli terakhir dari tabel produk
+      let hargaBeli;
+      if (items[i].harga_beli_input === undefined || items[i].harga_beli_input === '') {
+        hargaBeli = Number(cekProduk.rows[0].harga_beli);
+      } else {
+        hargaBeli = Number(items[i].harga_beli_input);
+      }
+
+      if (Number.isNaN(hargaBeli) || hargaBeli < 0) {
+        throw new Error('Harga beli tidak boleh negatif.');
+      }
+
+      // Simpan detail pembelian (tanpa kolom subtotal agar memenuhi 3NF)
       await client.query(
         'INSERT INTO detail_pembelian (id_pembelian, id_produk, jumlah, harga_beli) VALUES ($1, $2, $3, $4)',
         [idPembelian, idProduk, jumlah, hargaBeli]
       );
 
-      // Tambah stok produk dan perbarui harga beli terakhir
+      // Tambah stok dan perbarui harga beli terbaru di tabel produk
       await client.query(
         'UPDATE produk SET stok = stok + $1, harga_beli = $2 WHERE id_produk = $3',
         [jumlah, hargaBeli, idProduk]
@@ -106,13 +117,13 @@ async function create(req, res) {
       totalPembelian = totalPembelian + jumlah * hargaBeli;
     }
 
-    // 4. Update total pembelian yang sebenarnya
+    // 4. Perbarui total pembelian sebenarnya
     await client.query('UPDATE pembelian SET total = $1 WHERE id_pembelian = $2', [
       totalPembelian,
       idPembelian,
     ]);
 
-    // 5. Simpan permanen semua perubahan (Durability)
+    // 5. Sahkan perubahan secara permanen (Durability)
     await client.query('COMMIT');
 
     res.redirect(
@@ -122,27 +133,26 @@ async function create(req, res) {
         encodeURIComponent('Pembelian berhasil disimpan dan stok bertambah.')
     );
   } catch (err) {
-    // Jika ada error di langkah mana pun, batalkan semua perubahan (Atomicity)
+    // Jika terjadi error di langkah mana pun, batalkan seluruh transaksi (Atomicity)
     await client.query('ROLLBACK');
 
     let pesan = err.message;
     if (err.code === '23505') {
-      pesan = 'Produk yang sama tidak boleh dimasukkan dua kali dalam satu pembelian.';
+      pesan = 'Produk yang sama tidak boleh dipilih dua kali dalam satu pembelian.';
     } else if (err.code === '23514') {
       pesan = 'Jumlah harus lebih dari 0 dan harga beli tidak boleh negatif.';
     }
 
     res.redirect(
-      '/pembelian/tambah?error=' + encodeURIComponent('Transaksi dibatalkan (ROLLBACK): ' + pesan)
+      '/pembelian?error=' + encodeURIComponent('Transaksi dibatalkan (ROLLBACK): ' + pesan)
     );
   } finally {
-    // Selalu kembalikan koneksi ke pool
     client.release();
   }
 }
 
-// Tampilkan detail pembelian (GET /pembelian/:id)
-async function detail(req, res, next) {
+// GET /pembelian/:id - Menampilkan detail 1 transaksi pembelian
+async function detailPembelian(req, res) {
   try {
     const id = Number(req.params.id);
     const header = await pool.query('SELECT * FROM pembelian WHERE id_pembelian = $1', [id]);
@@ -151,7 +161,7 @@ async function detail(req, res, next) {
       return res.redirect('/pembelian?error=' + encodeURIComponent('Pembelian tidak ditemukan.'));
     }
 
-    // Subtotal dihitung langsung di query SELECT (bukan disimpan di tabel, agar tetap 3NF)
+    // Subtotal dihitung langsung di query SELECT agar tabel tetap 3NF
     const items = await pool.query(
       `SELECT
          db.id_detail_pembelian,
@@ -168,24 +178,26 @@ async function detail(req, res, next) {
     );
 
     res.render('pembelian/detail', {
-      title: 'Detail Pembelian #' + id,
       pembelian: header.rows[0],
       items: items.rows,
+      success: req.query.success || '',
+      error: req.query.error || '',
     });
   } catch (err) {
-    next(err);
+    console.error(err);
+    res.status(500).send('Terjadi kesalahan: ' + err.message);
   }
 }
 
-// Hapus pembelian dan kurangi kembali stoknya (DELETE /pembelian/:id)
-async function remove(req, res) {
+// DELETE /pembelian/:id - Menghapus pembelian & mengurangi stok balik secara atomik
+async function hapusPembelian(req, res) {
   const id = Number(req.params.id);
   const client = await pool.connect();
 
   try {
     await client.query('BEGIN');
 
-    // Kunci header pembelian agar tidak terhapus dua kali secara bersamaan
+    // Kunci header pembelian agar tidak dihapus dua kali secara bersamaan
     const header = await client.query(
       'SELECT id_pembelian FROM pembelian WHERE id_pembelian = $1 FOR UPDATE',
       [id]
@@ -199,13 +211,13 @@ async function remove(req, res) {
       [id]
     );
 
-    // Kurangi kembali stok setiap produk yang dulu dibeli
+    // Kurangi kembali stok setiap produk yang pernah dibeli
     for (let i = 0; i < detailItems.rows.length; i++) {
       const item = detailItems.rows[i];
       await client.query('SELECT stok FROM produk WHERE id_produk = $1 FOR UPDATE', [
         item.id_produk,
       ]);
-      // Jika sebagian barang sudah terjual, CHECK (stok >= 0) akan menolak dan memicu ROLLBACK
+      // Jika barang sudah terlanjur terjual, CHECK (stok >= 0) akan menolak & memicu ROLLBACK
       await client.query('UPDATE produk SET stok = stok - $1 WHERE id_produk = $2', [
         item.jumlah,
         item.id_produk,
@@ -237,9 +249,8 @@ async function remove(req, res) {
 }
 
 module.exports = {
-  index,
-  createForm,
-  create,
-  detail,
-  remove,
+  halamanPembelian,
+  tambahPembelian,
+  detailPembelian,
+  hapusPembelian,
 };

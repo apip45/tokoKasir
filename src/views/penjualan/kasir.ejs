@@ -1,136 +1,157 @@
-<%- include('../partials/header') %>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kasir (Penjualan) - Toko NAIM</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+</head>
+<body class="d-flex flex-column min-vh-100 bg-light">
+  <%- include('../partials/nav') %>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h3 class="mb-0">Kasir (Penjualan)</h3>
-  <a href="/penjualan" class="btn btn-outline-secondary">Lihat Riwayat Penjualan</a>
-</div>
+  <main class="container py-4 flex-grow-1">
+    <% if (success) { %>
+      <div class="alert alert-success"><%= success %></div>
+    <% } %>
+    <% if (error) { %>
+      <div class="alert alert-danger"><%= error %></div>
+    <% } %>
 
-<div class="row g-3">
-  <!-- Panel Kiri: Daftar Produk -->
-  <div class="col-lg-6">
-    <div class="card">
-      <div class="card-header bg-white">
-        <form method="GET" action="/penjualan/kasir" class="d-flex gap-2">
-          <input
-            type="text"
-            name="q"
-            class="form-control form-control-sm"
-            placeholder="Cari produk..."
-            value="<%= q %>"
-          />
-          <button type="submit" class="btn btn-sm btn-outline-secondary">Cari</button>
-          <% if (q) { %>
-            <a href="/penjualan/kasir" class="btn btn-sm btn-link text-decoration-none">Reset</a>
-          <% } %>
-        </form>
-      </div>
-      <div class="table-responsive" style="max-height: 480px;">
-        <table class="table table-hover mb-0">
-          <thead class="table-light">
-            <tr>
-              <th>Produk</th>
-              <th class="text-end">Harga</th>
-              <th class="text-center">Stok</th>
-              <th class="text-center" style="width: 90px;">Pilih</th>
-            </tr>
-          </thead>
-          <tbody>
-            <% if (produkList.length === 0) { %>
-              <tr>
-                <td colspan="4" class="text-center text-muted py-4">Produk tidak ditemukan.</td>
-              </tr>
-            <% } else { %>
-              <% produkList.forEach(function (p) { %>
-                <tr>
-                  <td><%= p.nama_produk %></td>
-                  <td class="text-end"><%= formatRupiah(p.harga_jual) %></td>
-                  <td class="text-center">
-                    <span class="badge bg-<%= p.stok <= 2 ? 'danger' : p.stok <= 5 ? 'warning text-dark' : 'success' %>">
-                      <%= p.stok %>
-                    </span>
-                  </td>
-                  <td class="text-center">
-                    <button
-                      type="button"
-                      class="btn btn-sm btn-outline-primary btn-add-produk"
-                      data-id="<%= p.id_produk %>"
-                      data-nama="<%= p.nama_produk %>"
-                      data-harga="<%= p.harga_jual %>"
-                      data-stok="<%= p.stok %>"
-                    >
-                      + Tambah
-                    </button>
-                  </td>
-                </tr>
-              <% }) %>
-            <% } %>
-          </tbody>
-        </table>
-      </div>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h3 class="mb-0">Kasir (Penjualan)</h3>
+      <a href="/penjualan/riwayat" class="btn btn-outline-secondary">Lihat Riwayat Penjualan</a>
     </div>
-  </div>
 
-  <!-- Panel Kanan: Keranjang & Pembayaran -->
-  <div class="col-lg-6">
-    <form id="formKasir" method="POST" action="/penjualan" novalidate>
-      <input type="hidden" name="items" id="itemsJson" value="[]" />
-
-      <div class="card">
-        <div class="card-header bg-white">
-          <strong>Keranjang Belanja</strong>
-        </div>
-        <div class="table-responsive">
-          <table class="table mb-0">
-            <thead class="table-light">
-              <tr>
-                <th>Barang</th>
-                <th class="text-end">Harga</th>
-                <th class="text-center">Qty</th>
-                <th class="text-end">Subtotal</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody id="cartBody"></tbody>
-          </table>
-        </div>
-        <div class="card-body border-top">
-          <div class="d-flex justify-content-between mb-2">
-            <span class="fw-semibold">Total Belanja</span>
-            <span class="fs-5 fw-bold" id="totalDisplay">Rp 0</span>
+    <div class="row g-3">
+      <!-- Kolom Kiri: Daftar Produk -->
+      <div class="col-lg-6">
+        <div class="card">
+          <div class="card-header bg-white">
+            <input
+              type="text"
+              class="form-control form-control-sm"
+              placeholder="Cari nama produk..."
+              oninput="cariProduk(this.value)"
+            />
           </div>
+          <div class="table-responsive" style="max-height: 460px;">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Produk</th>
+                  <th class="text-end">Harga</th>
+                  <th class="text-center">Stok</th>
+                  <th class="text-center" style="width: 95px;">Pilih</th>
+                </tr>
+              </thead>
+              <tbody id="daftarProdukKasir">
+                <% if (produkList.length === 0) { %>
+                  <tr>
+                    <td colspan="4" class="text-center text-muted py-4">Belum ada data produk.</td>
+                  </tr>
+                <% } else { %>
+                  <% produkList.forEach(function (p) { %>
+                    <tr class="baris-produk" data-nama="<%= p.nama_produk.toLowerCase() %>">
+                      <td><%= p.nama_produk %></td>
+                      <td class="text-end">Rp <%= Number(p.harga_jual).toLocaleString('id-ID') %></td>
+                      <td class="text-center">
+                        <span class="badge bg-<%= p.stok <= 2 ? 'danger' : p.stok <= 5 ? 'warning text-dark' : 'success' %>">
+                          <%= p.stok %>
+                        </span>
+                      </td>
+                      <td class="text-center">
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-outline-primary"
+                          data-id="<%= p.id_produk %>"
+                          data-nama="<%= p.nama_produk %>"
+                          data-harga="<%= p.harga_jual %>"
+                          data-stok="<%= p.stok %>"
+                          onclick="tambahKeKeranjang(this)"
+                        >
+                          + Tambah
+                        </button>
+                      </td>
+                    </tr>
+                  <% }) %>
+                <% } %>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
 
-          <div class="mb-3">
-            <label for="pembayaran" class="form-label fw-semibold">Uang Pembayaran (Rp)</label>
-            <div class="input-group">
-              <input
-                type="number"
-                id="pembayaran"
-                name="pembayaran"
-                class="form-control"
-                min="0"
-                step="100"
-                value="0"
-                required
-              />
-              <button type="button" id="btnUangPas" class="btn btn-outline-secondary">
-                Uang Pas
+      <!-- Kolom Kanan: Keranjang & Pembayaran -->
+      <div class="col-lg-6">
+        <form method="POST" action="/penjualan" onsubmit="return cekKeranjang()">
+          <div class="card">
+            <div class="card-header bg-white">
+              <strong>Keranjang Belanja</strong>
+            </div>
+            <div class="table-responsive">
+              <table class="table align-middle mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th>Barang</th>
+                    <th class="text-end">Harga</th>
+                    <th class="text-center" style="width: 90px;">Qty</th>
+                    <th class="text-end">Subtotal</th>
+                    <th style="width: 50px;"></th>
+                  </tr>
+                </thead>
+                <tbody id="isiKeranjang">
+                  <tr id="barisKosong">
+                    <td colspan="5" class="text-center text-muted py-3">Belum ada barang di keranjang.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="card-body border-top">
+              <div class="d-flex justify-content-between mb-2">
+                <span class="fw-semibold">Total Belanja</span>
+                <span class="fs-5 fw-bold" id="totalBelanja">Rp 0</span>
+              </div>
+
+              <div class="mb-3">
+                <label class="form-label fw-semibold">Uang Pembayaran (Rp)</label>
+                <div class="input-group">
+                  <input
+                    type="number"
+                    id="inputPembayaran"
+                    name="pembayaran"
+                    class="form-control"
+                    min="0"
+                    step="100"
+                    value="0"
+                    required
+                    oninput="hitungTotal()"
+                  />
+                  <button type="button" class="btn btn-outline-secondary" onclick="isiUangPas()">
+                    Uang Pas
+                  </button>
+                </div>
+              </div>
+
+              <div class="d-flex justify-content-between mb-3">
+                <span class="fw-semibold">Kembalian</span>
+                <span class="fw-bold text-muted" id="tampilKembalian">-</span>
+              </div>
+
+              <button type="submit" class="btn btn-success w-100 btn-lg">
+                Proses Pembayaran
               </button>
             </div>
           </div>
-
-          <div class="d-flex justify-content-between mb-3">
-            <span class="fw-semibold">Kembalian</span>
-            <span class="fw-bold text-muted" id="kembalianDisplay">-</span>
-          </div>
-
-          <button type="submit" class="btn btn-success w-100 btn-lg">
-            Proses Pembayaran
-          </button>
-        </div>
+        </form>
       </div>
-    </form>
-  </div>
-</div>
+    </div>
+  </main>
 
-<script src="/js/transaksi.js"></script>
-<%- include('../partials/footer') %>
+  <footer class="border-top bg-white py-3 mt-auto text-center text-muted small">
+    Aplikasi Kasir Toko &mdash; Node.js, Express, EJS &amp; PostgreSQL (3NF + ACID)
+  </footer>
+
+  <script src="/script.js"></script>
+</body>
+</html>

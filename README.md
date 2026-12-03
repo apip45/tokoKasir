@@ -1,8 +1,9 @@
 # Aplikasi Kasir Warung / Toko (Proyek Akhir Basis Data)
 
-Aplikasi kasir sederhana (khusus pengguna **kasir / penjual**) yang dibangun dengan **Node.js**, **Express.js**, **EJS**, dan **PostgreSQL** (`pg`). Proyek ini menerapkan desain database **5 tabel inti (3NF)**, fitur **CRUD**, serta **Manajemen Transaksi & Prinsip ACID** (`BEGIN`, `SELECT ... FOR UPDATE`, `COMMIT`, `ROLLBACK`).
+Aplikasi kasir sederhana (khusus pengguna **kasir / penjual**) yang dibangun dengan **Node.js**, **Express.js**, **EJS**, dan **PostgreSQL** (`pg`). Proyek ini dirancang dengan kode yang sangat mudah dipahami: struktur **MVC** (`routes` + `controllers` + `views`), RESTful `GET`/`POST`/`PUT`/`DELETE`, **tanpa middleware `res.locals`**, **tanpa `next(err)`**, dan **tanpa `JSON.parse`** — fokus penuh pada **5 tabel inti (3NF)**, **CRUD**, serta **Transaksi ACID** (`BEGIN`, `SELECT ... FOR UPDATE`, `COMMIT`, `ROLLBACK`).
 
-Dokumentasi rancangan lengkap dan diagram ERD Notasi Chen tersedia di [RANCANGAN.md](./RANCANGAN.md).
+- Rancangan lengkap & diagram ERD Notasi Chen: [RANCANGAN.md](./RANCANGAN.md)
+- Penjelasan alur SQL & logic setiap fungsi controller: [DOKUMENTASI_SQL.md](./DOKUMENTASI_SQL.md)
 
 ## Struktur Database (5 Tabel Inti - 3NF)
 
@@ -30,11 +31,9 @@ Dokumentasi rancangan lengkap dan diagram ERD Notasi Chen tersedia di [RANCANGAN
    ```bash
    npm run dev
    ```
-   Buka di browser: `http://localhost:3000` (otomatis mengarah ke halaman **Kasir Penjualan**).
+   Buka di browser: `http://localhost:3000` (otomatis mengarah ke halaman **Penjualan / Kasir**).
 
 ## Menjalankan Pengujian Otomatis CRUD & ACID
-
-Jalankan perintah berikut untuk memverifikasi Atomicity (`ROLLBACK`), Consistency (`CHECK`, `ON DELETE RESTRICT`), Isolation (`FOR UPDATE`), dan Durability (`COMMIT`):
 
 ```bash
 npm run test:acid
@@ -42,7 +41,7 @@ npm run test:acid
 
 ## Fitur Utama (Khusus Kasir / Penjual)
 
-- **Kasir Penjualan (`/penjualan/kasir`)**: Checkout multi-barang dengan transaksi ACID (`BEGIN`, `FOR UPDATE`, `COMMIT`, `ROLLBACK`). Jika ada item stok kurang atau uang kurang, seluruh transaksi dibatalkan (`ROLLBACK`).
-- **Riwayat & Struk Penjualan (`/penjualan`)**: Lihat daftar & cetak struk penjualan serta hapus/batal penjualan yang mengembalikan stok secara atomik.
-- **Pembelian / Restock (`/pembelian`)**: Input pembelian stok dari pemasok (`BEGIN ... COMMIT / ROLLBACK`), lihat detail pembelian, dan hapus pembelian dengan proteksi `CHECK (stok >= 0)`.
-- **Data Produk (`/produk`)**: CRUD master produk (cari, tambah, edit, hapus dengan proteksi `FOREIGN KEY ON DELETE RESTRICT`).
+- **Penjualan / Kasir (`/penjualan`)**: Form kasir 2 kolom (klik `+ Tambah` ke keranjang + hitung total & kembalian otomatis) menggunakan transaksi ACID (`BEGIN`, `FOR UPDATE`, `COMMIT`, `ROLLBACK`).
+- **Riwayat & Struk Penjualan (`/penjualan/riwayat`)**: Halaman khusus daftar riwayat penjualan, cetak struk, serta hapus/batal penjualan yang mengembalikan stok secara atomik.
+- **Pembelian / Restock (`/pembelian`)**: Form restock dinamis (`+ Tambah Baris`, auto isi harga beli & hitung total) + riwayat & detail pembelian, dengan proteksi `CHECK (stok >= 0)` saat penghapusan.
+- **Data Produk (`/produk`)**: CRUD master produk (`GET`, `POST`, `PUT`, `DELETE`) dengan proteksi `CHECK >= 0` dan `FOREIGN KEY ON DELETE RESTRICT`.

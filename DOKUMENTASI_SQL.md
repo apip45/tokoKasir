@@ -1,112 +1,97 @@
 # Dokumentasi Alur SQL & Logic Controller — Aplikasi Kasir Toko
 
-Dokumen ini dibuat sebagai **panduan belajar dan persiapan presentasi / tanya-jawab dosen** untuk mata kuliah Basis Data. Di dalamnya dibahas secara runtut setiap fungsi pada ketiga controller aplikasi (`produkController.js`, `pembelianController.js`, dan `penjualanController.js`):
-- Blok query SQL yang dijalankan
-- Penjelasan cara kerja query tersebut
-- Alur logic & pengkondisian (`if`, `for`, `try / catch / finally`) beserta kode error PostgreSQL
-- Keterkaitannya dengan **Prinsip ACID (Atomicity, Consistency, Isolation, Durability)** dan **Normalisasi 3NF**
+Dokumen ini adalah **panduan belajar & persiapan tanya-jawab presentasi** mata kuliah Basis Data. Di dalamnya dibahas secara runtut seluruh **15 fungsi** di 3 controller (`produkController.js`, `pembelianController.js`, dan `penjualanController.js`) pada versi sederhana:
+- Semua fungsi controller hanya memakai parameter **`(req, res)`** (tanpa `next` / `next(err)`).
+- Tanpa middleware `res.locals` global — data `success` dan `error` dikirim langsung oleh tiap controller saat memanggil `res.render(...)`.
+- Tanpa `JSON.parse` — input multi-barang dari keranjang kasir dan form restock dibaca langsung sebagai array dari field HTML biasa (`name="id_produk"`, `name="jumlah"`, `name="harga_beli"`).
 
 ---
 
-## Ringkasan Konsep Dasar Sebelum Membaca Controller
+## Ringkasan Konsep Dasar
 
-### 1. Kenapa Ada `pool.query(...)` dan `pool.connect()`?
-- **`pool.query(...)`** dipakai untuk query tunggal (seperti `SELECT`, `INSERT` 1 produk, `UPDATE` 1 produk, `DELETE` 1 produk). Koneksi diambil dan dilepas otomatis oleh `pg`.
-- **`const client = await pool.connect()`** **wajib** dipakai saat menjalankan transaksi (`BEGIN ... COMMIT / ROLLBACK`) yang terdiri dari banyak query. Tujuannya agar seluruh query dari `BEGIN` sampai `COMMIT`/`ROLLBACK` berjalan di **satu koneksi yang sama**. Di blok `finally`, `client.release()` selalu dipanggil supaya koneksi dikembalikan ke pool (tidak bocor / *connection leak*).
+### 1. Perbedaan `pool.query(...)` dan `pool.connect()`
+- **`pool.query(...)`**: Dipakai untuk query tunggal (`SELECT`, `INSERT` 1 produk, `UPDATE` 1 produk, `DELETE` 1 produk). Koneksi diambil & dilepas otomatis.
+- **`const client = await pool.connect()`**: **Wajib** dipakai untuk transaksi multi-query (`BEGIN ... COMMIT / ROLLBACK`) agar semua perintah berjalan pada **satu koneksi yang sama**. Di blok `finally`, `client.release()` wajib dipanggil supaya koneksi kembali ke pool.
 
-### 2. Kenapa Memakai `$1`, `$2`, `$3` di Query?
-- Tanda `$1`, `$2`, dst. adalah **Parameterized Query** di PostgreSQL (`node-postgres`).
-- Nilai dari input user tidak digabung langsung ke string SQL, melainkan dikirim terpisah sebagai array parameter — ini mencegah **SQL Injection**.
+### 2. Parameterized Query (`$1`, `$2`, ...)
+- Nilai input user selalu dikirim terpisah sebagai array parameter agar aman dari **SQL Injection**.
 
 ### 3. Kode Error PostgreSQL yang Ditangani di Controller
 
-| Kode Error PG | Nama Error | Kapan Terjadi di Aplikasi Ini? |
+| Kode Error PG | Arti | Kapan Terjadi di Aplikasi Ini? |
 | :--- | :--- | :--- |
-| `23514` | `check_violation` | Melanggar `CHECK` constraint: harga/stok negatif, jumlah `<= 0`, stok menjadi minus saat hapus pembelian, atau `pembayaran < total` (`chk_pembayaran_cukup`). |
-| `23505` | `unique_violation` | Melanggar `UNIQUE` constraint: memasukkan produk yang sama dua kali dalam satu nota pembelian (`uq_pembelian_produk`) atau penjualan (`uq_penjualan_produk`). |
-| `23001` / `23503` | `restrict_violation` / `foreign_key_violation` | Melanggar `FOREIGN KEY ON DELETE RESTRICT`: mencoba menghapus produk yang sudah pernah tercatat di `detail_pembelian` atau `detail_penjualan`. |
+| `23514` | `check_violation` | Harga/stok negatif, jumlah `<= 0`, stok menjadi minus saat hapus pembelian, atau `pembayaran < total` (`chk_pembayaran_cukup`). |
+| `23505` | `unique_violation` | Memilih produk yang sama dua kali dalam satu pembelian (`uq_pembelian_produk`) atau satu nota penjualan (`uq_penjualan_produk`). |
+| `23001` / `23503` | `restrict_violation` / `foreign_key_violation` | Mencoba menghapus produk yang masih direferensikan di `detail_pembelian` atau `detail_penjualan` (`ON DELETE RESTRICT`). |
 
 ---
 
-## Daftar Semua Fungsi Controller
+## Daftar Semua 15 Fungsi Controller
 
-| Controller | Fungsi | Endpoint | Menggunakan Transaksi `BEGIN`? |
+| Controller | Fungsi | Router | Transaksi `BEGIN`? |
 | :--- | :--- | :--- | :---: |
-| **produkController.js** | `index` | `GET /produk` | Tidak |
-| | `createForm` | `GET /produk/tambah` | Tidak (render form) |
-| | `create` | `POST /produk` | Tidak (single query) |
-| | `editForm` | `GET /produk/:id/edit` | Tidak |
-| | `update` | `PUT /produk/:id` | Tidak (single query) |
-| | `remove` | `DELETE /produk/:id` | Tidak (single query) |
-| **pembelianController.js** | `index` | `GET /pembelian` | Tidak |
-| | `createForm` | `GET /pembelian/tambah` | Tidak |
-| | `create` | `POST /pembelian` | **Ya (`BEGIN`..`COMMIT`/`ROLLBACK`)** |
-| | `detail` | `GET /pembelian/:id` | Tidak |
-| | `remove` | `DELETE /pembelian/:id` | **Ya (`BEGIN`..`COMMIT`/`ROLLBACK`)** |
-| **penjualanController.js** | `kasir` | `GET /penjualan/kasir` | Tidak |
-| | `create` | `POST /penjualan` | **Ya (`BEGIN`..`COMMIT`/`ROLLBACK`)** |
-| | `index` | `GET /penjualan` | Tidak |
-| | `detail` | `GET /penjualan/:id` | Tidak |
-| | `remove` | `DELETE /penjualan/:id` | **Ya (`BEGIN`..`COMMIT`/`ROLLBACK`)** |
+| **produkController.js** | `daftarProduk` | `GET /produk` | Tidak |
+| | `formTambah` | `GET /produk/tambah` | Tidak (render form) |
+| | `tambahProduk` | `POST /produk` | Tidak (single query) |
+| | `formEdit` | `GET /produk/:id/edit` | Tidak |
+| | `editProduk` | `PUT /produk/:id` | Tidak (single query) |
+| | `hapusProduk` | `DELETE /produk/:id` | Tidak (single query) |
+| **pembelianController.js** | `halamanPembelian` | `GET /pembelian` | Tidak |
+| | `tambahPembelian` | `POST /pembelian` | **Ya (`BEGIN`..`COMMIT`/`ROLLBACK`)** |
+| | `detailPembelian` | `GET /pembelian/:id` | Tidak |
+| | `hapusPembelian` | `DELETE /pembelian/:id` | **Ya (`BEGIN`..`COMMIT`/`ROLLBACK`)** |
+| **penjualanController.js** | `halamanKasir` | `GET /penjualan` | Tidak |
+| | `riwayatPenjualan` | `GET /penjualan/riwayat` | Tidak |
+| | `tambahPenjualan` | `POST /penjualan` | **Ya (`BEGIN`..`COMMIT`/`ROLLBACK`)** |
+| | `detailPenjualan` | `GET /penjualan/:id` | Tidak |
+| | `hapusPenjualan` | `DELETE /penjualan/:id` | **Ya (`BEGIN`..`COMMIT`/`ROLLBACK`)** |
 
 ---
 
 # BAGIAN 1: `src/controllers/produkController.js`
 
-File ini menangani CRUD master data pada tabel `produk`. Semua operasinya hanya menyentuh 1 tabel (`produk`) dan dijalankan sebagai query tunggal via `pool.query(...)`.
+Menangani CRUD master tabel `produk`. Semua fungsi memakai `(req, res)` dan `pool.query(...)`.
 
 ---
 
-## 1.1 `index(req, res, next)` — `GET /produk`
-**Lokasi kode**: `src/controllers/produkController.js` (baris 4–26)
-**Tujuan**: Menampilkan seluruh data produk atau mencari produk berdasarkan kata kunci nama.
+## 1.1 `daftarProduk(req, res)` — `GET /produk`
+**Tujuan**: Menampilkan daftar produk (serta filter pencarian berdasarkan nama).
 
 ### Blok Kode SQL
-Jika user mengisi kolom pencarian (`q`):
+Jika ada kata kunci pencarian (`q`):
 ```sql
 SELECT * FROM produk
 WHERE nama_produk ILIKE $1
 ORDER BY id_produk ASC;
 ```
-Jika user tidak mengisi pencarian (`q` kosong):
+Jika tanpa pencarian:
 ```sql
 SELECT * FROM produk
 ORDER BY id_produk ASC;
 ```
 
-### Penjelasan Query SQL
-- `ILIKE $1` adalah operator pencarian PostgreSQL yang **tidak membedakan huruf besar/kecil** (*case-insensitive*). Nilai `$1` diisi `'%' + cari + '%'` agar cocok dengan potongan kata di awal, tengah, maupun akhir nama produk.
-- `ORDER BY id_produk ASC` mengurutkan tabel dari produk paling lama hingga terbaru agar posisi baris tidak berpindah-pindah setelah diedit.
-
-### Alur Logic & Pengkondisian
-1. Ambil parameter pencarian `req.query.q`, lalu bersihkan spasi di awal/akhir dengan `.trim()`.
-2. **`if (cari !== '')`**: Jalankan query `SELECT` dengan `WHERE nama_produk ILIKE $1`.
-3. **`else`**: Jalankan query `SELECT` tanpa filter untuk mengambil semua produk.
-4. Render halaman `produk/index.ejs` dengan membawa `produkList: hasil.rows` dan nilai `q`.
-5. **`catch (err)`**: Teruskan error tak terduga ke global error handler Express lewat `next(err)`.
+### Penjelasan SQL & Logic
+1. `ILIKE $1` mencari teks tanpa membedakan huruf besar/kecil dengan pola `'%' + cari + '%'`.
+2. **`if (cari !== '')`**: Jalankan query filter `ILIKE`; **`else`**: ambil semua produk urut `id_produk ASC`.
+3. Render `produk/index.ejs` sambil mengirim eksplisit `produkList`, `q`, `success: req.query.success || ''`, dan `error: req.query.error || ''`.
+4. **`catch (err)`**: Log di console dan kirim status `500`.
 
 ### Keterkaitan ACID & 3NF
-- **Isolation (I)**: Pada level isolasi `READ COMMITTED`, query `SELECT` hanya membaca data produk yang sudah `COMMIT` (*no dirty read*).
-- **3NF**: Tabel `produk` hanya menyimpan atribut yang bergantung penuh pada `id_produk` (`nama_produk`, `harga_beli`, `harga_jual`, `stok`).
+- **Isolation (I)**: `SELECT` hanya membaca data yang sudah `COMMIT` (*no dirty read*).
+- **3NF**: Semua kolom di `produk` bergantung penuh pada Primary Key `id_produk`.
 
 ---
 
-## 1.2 `createForm(req, res)` — `GET /produk/tambah`
-**Lokasi kode**: `src/controllers/produkController.js` (baris 29–40)
-**Tujuan**: Menampilkan halaman form kosong untuk menambah produk baru.
+## 1.2 `formTambah(req, res)` — `GET /produk/tambah`
+**Tujuan**: Menampilkan form kosong untuk menambah produk baru.
 
-### Blok Kode SQL
-*Tidak ada query SQL yang dijalankan pada fungsi ini.*
-
-### Alur Logic & Pengkondisian
-- Langsung memanggil `res.render('produk/form', ...)` dengan `mode: 'create'` dan objek `produk` kosong (`stok: 0`).
-- Halaman `produk/form.ejs` dipakai bersama untuk tambah dan edit; nilai `mode` dipakai template untuk menentukan `action` form (`POST /produk` vs `PUT /produk/:id`).
+- **Query SQL**: *Tidak ada query SQL.*
+- **Logic**: Merender `produk/form.ejs` dengan `mode: 'create'` dan nilai awal kosong (`stok: 0`).
 
 ---
 
-## 1.3 `create(req, res, next)` — `POST /produk`
-**Lokasi kode**: `src/controllers/produkController.js` (baris 43–68)
-**Tujuan**: Menyimpan data produk baru ke tabel `produk`.
+## 1.3 `tambahProduk(req, res)` — `POST /produk`
+**Tujuan**: Menyimpan produk baru ke tabel `produk`.
 
 ### Blok Kode SQL
 ```sql
@@ -114,27 +99,22 @@ INSERT INTO produk (nama_produk, harga_beli, harga_jual, stok)
 VALUES ($1, $2, $3, $4);
 ```
 
-### Penjelasan Query SQL
-- Menambahkan 1 baris baru ke `produk`. Kolom `id_produk` tidak perlu diisi karena bertipe `BIGSERIAL` (auto-increment oleh PostgreSQL).
-- PostgreSQL otomatis memeriksa constraint `CHECK (harga_beli >= 0)`, `CHECK (harga_jual >= 0)`, dan `CHECK (stok >= 0)`.
-
-### Alur Logic & Pengkondisian
-1. Ambil input form (`nama_produk`, `harga_beli`, `harga_jual`, `stok`) dan konversi angka dengan `Number(...)`. Jika `stok` kosong, default-nya `0`.
-2. **`if (namaProduk === '')`**: Validasi awal di server — jika nama kosong, langsung redirect ke `/produk` dengan pesan error tanpa menghubungi database.
-3. **`try`**: Jalankan query `INSERT`, lalu redirect ke `/produk?success=...`.
+### Penjelasan SQL & Logic
+1. Ambil input dari `req.body` dan konversi harga/stok ke `Number`.
+2. **`if (namaProduk === '')`**: Langsung redirect `/produk?error=...` jika nama kosong.
+3. Jalankan `INSERT` -> redirect `/produk?success=...`.
 4. **`catch (err)`**:
-   - **`if (err.code === '23514')`**: Menangkap pelanggaran `CHECK` constraint dari PostgreSQL (misal user mengirim harga/stok negatif), lalu tampilkan pesan ramah *"Harga beli, harga jual, dan stok tidak boleh negatif."*
-   - Selain `23514`, teruskan ke `next(err)`.
+   - **`if (err.code === '23514')`**: Pelanggaran `CHECK (>= 0)` (harga/stok negatif) -> redirect dengan pesan error ramah.
+   - Error lainnya -> redirect `/produk?error=...`.
 
-### Keterkaitan ACID & 3NF
-- **Consistency (C)**: Constraint `CHECK >= 0` dan `NOT NULL` memastikan tidak ada produk berharga/berstok negatif atau tanpa nama.
-- **Durability (D)**: Setelah `INSERT` sukses (implicit `COMMIT` untuk single-statement), data tersimpan permanen di PostgreSQL.
+### Keterkaitan ACID
+- **Consistency (C)**: Constraint `CHECK >= 0` dan `NOT NULL` menjaga validitas data.
+- **Durability (D)**: Data produk tersimpan permanen di PostgreSQL.
 
 ---
 
-## 1.4 `editForm(req, res, next)` — `GET /produk/:id/edit`
-**Lokasi kode**: `src/controllers/produkController.js` (baris 71–88)
-**Tujuan**: Mengambil data 1 produk untuk mengisi form edit.
+## 1.4 `formEdit(req, res)` — `GET /produk/:id/edit`
+**Tujuan**: Mengambil 1 data produk untuk mengisi form edit.
 
 ### Blok Kode SQL
 ```sql
@@ -142,20 +122,15 @@ SELECT * FROM produk
 WHERE id_produk = $1;
 ```
 
-### Penjelasan Query SQL
-- Mencari tepat 1 baris berdasarkan Primary Key `id_produk` (`$1`).
-
-### Alur Logic & Pengkondisian
-1. Ambil `id` dari parameter URL (`req.params.id`) dan ubah ke angka dengan `Number(...)`.
-2. Jalankan `SELECT` ke tabel `produk`.
-3. **`if (hasil.rows.length === 0)`**: Jika ID tidak ditemukan (misal URL diketik manual atau produk sudah dihapus), redirect ke `/produk` dengan pesan *"Produk tidak ditemukan."*
-4. Jika ada, render `produk/form.ejs` dengan `mode: 'edit'` dan data `hasil.rows[0]`.
+### Penjelasan SQL & Logic
+1. Ambil `id` dari `req.params.id` dan cari produknya.
+2. **`if (hasil.rows.length === 0)`**: Jika tidak ditemukan, redirect `/produk?error=Produk tidak ditemukan.`
+3. Jika ditemukan, render `produk/form.ejs` dengan `mode: 'edit'` dan `produk: hasil.rows[0]`.
 
 ---
 
-## 1.5 `update(req, res, next)` — `PUT /produk/:id`
-**Lokasi kode**: `src/controllers/produkController.js` (baris 91–116)
-**Tujuan**: Memperbarui nama, harga beli, harga jual, dan stok produk yang sudah ada.
+## 1.5 `editProduk(req, res)` — `PUT /produk/:id`
+**Tujuan**: Memperbarui nama, harga beli, harga jual, dan stok produk.
 
 ### Blok Kode SQL
 ```sql
@@ -164,27 +139,19 @@ SET nama_produk = $1, harga_beli = $2, harga_jual = $3, stok = $4
 WHERE id_produk = $5;
 ```
 
-### Penjelasan Query SQL
-- Mengubah 4 kolom non-key pada baris yang memiliki `id_produk = $5`.
-- PostgreSQL kembali memvalidasi seluruh `CHECK (>= 0)` pada nilai baru yang dikirim.
-
-### Alur Logic & Pengkondisian
-1. Baca `id` dari URL dan data baru dari `req.body`.
-2. **`if (namaProduk === '')`**: Tolak jika nama produk dikosongkan.
-3. **`try`**: Eksekusi `UPDATE`, lalu redirect `/produk?success=...`.
-4. **`catch (err)`**:
-   - **`if (err.code === '23514')`**: Jika harga atau stok diubah jadi negatif, PostgreSQL menolak dan user dikembalikan ke `/produk` dengan alert error.
-   - Error lainnya masuk ke `next(err)`.
+### Penjelasan SQL & Logic
+1. **`if (namaProduk === '')`**: Tolak jika nama kosong.
+2. Jalankan `UPDATE` -> redirect `/produk?success=...`.
+3. **`catch (err)`**: Jika `err.code === '23514'`, tolak nilai negatif dan redirect dengan pesan error.
 
 ### Keterkaitan ACID & 3NF
-- **Consistency (C) & Durability (D)**: Perubahan nilai valid tersimpan permanen.
-- **3NF (Alasan Harga Historis Tetap Aman)**: Mengubah `produk.harga_jual` di sini **tidak akan merusak histori nota lama**, karena `detail_penjualan` menyimpan harga historis (`harga`) saat transaksi terjadi.
+- **Consistency (C) & Durability (D)**.
+- **3NF**: Mengubah `produk.harga_jual` tidak merusak total nota lama karena `detail_penjualan` menyimpan harga historis.
 
 ---
 
-## 1.6 `remove(req, res, next)` — `DELETE /produk/:id`
-**Lokasi kode**: `src/controllers/produkController.js` (baris 119–135)
-**Tujuan**: Menghapus produk dari master barang jika belum pernah terlibat transaksi.
+## 1.6 `hapusProduk(req, res)` — `DELETE /produk/:id`
+**Tujuan**: Menghapus produk yang belum pernah masuk transaksi.
 
 ### Blok Kode SQL
 ```sql
@@ -192,32 +159,32 @@ DELETE FROM produk
 WHERE id_produk = $1;
 ```
 
-### Penjelasan Query SQL
-- Menghapus baris pada tabel `produk`.
-- Karena `detail_pembelian.id_produk` dan `detail_penjualan.id_produk` memakai `REFERENCES produk(id_produk) ON DELETE RESTRICT`, PostgreSQL akan **menolak penghapusan** apabila `id_produk` masih direferensikan di salah satu tabel detail.
-
-### Alur Logic & Pengkondisian
-1. Ambil `id` dari `req.params.id`.
-2. **`try`**: Jalankan `DELETE`, jika berhasil redirect ke `/produk?success=...`.
-3. **`catch (err)`**:
-   - **`if (err.code === '23001' || err.code === '23503')`**: Menangkap penolakan `FOREIGN KEY ON DELETE RESTRICT` dari PostgreSQL, lalu redirect ke `/produk` dengan pesan *"Produk tidak bisa dihapus karena sudah pernah masuk transaksi."*
+### Penjelasan SQL & Logic
+1. Jalankan `DELETE FROM produk WHERE id_produk = $1`.
+2. **`catch (err)`**:
+   - **`if (err.code === '23001' || err.code === '23503')`**: PostgreSQL menolak penghapusan karena produk sudah tercatat di `detail_pembelian` / `detail_penjualan` (`FOREIGN KEY ON DELETE RESTRICT`). Redirect dengan pesan *"Produk tidak bisa dihapus karena sudah pernah masuk transaksi."*
 
 ### Keterkaitan ACID
-- **Consistency (C — Referential Integrity)**: Menjamin tidak ada data transaksi lama yang kehilangan referensi nama produknya.
+- **Consistency (C — Referential Integrity)**: Histori transaksi tidak pernah kehilangan referensi produknya.
 
 ---
 
 # BAGIAN 2: `src/controllers/pembelianController.js`
 
-File ini menangani alur **barang masuk / restock dari pemasok** yang melibatkan 3 tabel sekaligus (`pembelian`, `detail_pembelian`, dan `produk`). Oleh karena itu, operasi tulis (`create` dan `remove`) **wajib menggunakan transaksi eksplisit `BEGIN ... COMMIT / ROLLBACK`**.
+Menangani pembelian stok barang masuk (`pembelian`, `detail_pembelian`, dan `produk`).
 
 ---
 
-## 2.1 `index(req, res, next)` — `GET /pembelian`
-**Lokasi kode**: `src/controllers/pembelianController.js` (baris 4–25)
-**Tujuan**: Menampilkan daftar riwayat transaksi pembelian beserta jumlah jenis barang per transaksi.
+## 2.1 `halamanPembelian(req, res)` — `GET /pembelian`
+**Tujuan**: Menampilkan halaman pembelian yang berisi form restock dinamis (`+ Tambah Baris`) sekaligus tabel riwayat pembelian.
 
 ### Blok Kode SQL
+Query 1 — Daftar produk untuk dropdown `<select>`:
+```sql
+SELECT * FROM produk
+ORDER BY nama_produk ASC;
+```
+Query 2 — Riwayat pembelian + jumlah jenis item:
 ```sql
 SELECT
   p.id_pembelian,
@@ -230,124 +197,75 @@ GROUP BY p.id_pembelian
 ORDER BY p.id_pembelian DESC;
 ```
 
-### Penjelasan Query SQL
-- `LEFT JOIN detail_pembelian`: Menggabungkan header pembelian dengan baris detailnya agar bisa dihitung berapa item di tiap pembelian.
-- `COUNT(dp.id_detail_pembelian)::int AS jumlah_item`: Menghitung jumlah baris detail dan mengonversi tipe hasil `COUNT` PostgreSQL (default `bigint` / string di JS) menjadi integer (`::int`).
-- `GROUP BY p.id_pembelian`: Mengelompokkan hasil per transaksi (valid di PostgreSQL karena `id_pembelian` adalah Primary Key dari tabel `pembelian`).
-- `ORDER BY p.id_pembelian DESC`: Menampilkan transaksi terbaru di baris paling atas.
-
-### Alur Logic & Pengkondisian
-- Eksekusi query di dalam `try`, render `pembelian/index.ejs` dengan `pembelianList: hasil.rows`. Jika ada error database, kirim ke `next(err)`.
+### Penjelasan SQL & Logic
+- `LEFT JOIN` + `COUNT(...)::int` + `GROUP BY p.id_pembelian` menghitung berapa baris barang yang dibeli pada tiap transaksi pembelian, diurutkan dari terbaru (`DESC`).
+- Render `pembelian/index.ejs` sambil meneruskan `produkList`, `pembelianList`, `success`, dan `error`.
 
 ---
 
-## 2.2 `createForm(req, res, next)` — `GET /pembelian/tambah`
-**Lokasi kode**: `src/controllers/pembelianController.js` (baris 28–38)
-**Tujuan**: Menampilkan form input pembelian dengan dropdown daftar produk.
-
-### Blok Kode SQL
-```sql
-SELECT * FROM produk
-ORDER BY nama_produk ASC;
-```
-
-### Penjelasan Query SQL
-- Mengambil seluruh produk diurutkan berdasarkan abjad (`nama_produk ASC`) agar kasir mudah mencari barang di dropdown `<select>`.
-
-### Alur Logic & Pengkondisian
-- Jalankan query `SELECT` di dalam `try`, lalu render `pembelian/create.ejs` membawa `produkList: produk.rows`.
-
----
-
-## 2.3 `create(req, res)` — `POST /pembelian` *(Transaksi ACID)*
-**Lokasi kode**: `src/controllers/pembelianController.js` (baris 41–142)
-**Tujuan**: Menyimpan 1 transaksi pembelian multi-barang sekaligus menambah stok dan memperbarui `harga_beli` produk secara atomik.
+## 2.2 `tambahPembelian(req, res)` — `POST /pembelian` *(Transaksi ACID)*
+**Tujuan**: Menyimpan transaksi pembelian baru, mencatat rincian barang, dan menambah stok + memperbarui harga beli produk secara atomik.
 
 ### Urutan Blok Kode SQL (Pada 1 Koneksi `client`)
-
 ```sql
--- Langkah 1: Mulai blok transaksi
 BEGIN;
 
--- Langkah 2: Buat header pembelian awal (total sementara 0) agar dapat id_pembelian
+-- 1. Buat header pembelian sementara untuk mendapat id_pembelian
 INSERT INTO pembelian (total) VALUES (0) RETURNING id_pembelian;
 
--- Langkah 3: Diulang dalam for-loop untuk setiap barang (diurutkan id_produk ASC)
-  -- 3a. Kunci baris produk selama transaksi berlangsung
-  SELECT id_produk, nama_produk FROM produk WHERE id_produk = $1 FOR UPDATE;
-
-  -- 3b. Simpan rincian item pembelian (tanpa kolom subtotal -> 3NF)
-  INSERT INTO detail_pembelian (id_pembelian, id_produk, jumlah, harga_beli)
-  VALUES ($1, $2, $3, $4);
-
-  -- 3c. Tambah stok dan update harga beli terbaru pada master produk
+-- 2. Diulang dalam for-loop untuk tiap barang yang dipilih (urut id_produk ASC)
+  SELECT id_produk, nama_produk, harga_beli FROM produk WHERE id_produk = $1 FOR UPDATE;
+  INSERT INTO detail_pembelian (id_pembelian, id_produk, jumlah, harga_beli) VALUES ($1, $2, $3, $4);
   UPDATE produk SET stok = stok + $1, harga_beli = $2 WHERE id_produk = $3;
 
--- Langkah 4: Simpan total akhir hasil penjumlahan semua item
+-- 3. Update total pembelian sebenarnya
 UPDATE pembelian SET total = $1 WHERE id_pembelian = $2;
 
--- Langkah 5a (Jika semua sukses): Sahkan permanen
-COMMIT;
-
--- Langkah 5b (Jika terjadi error di langkah mana pun): Batalkan semua perubahan
-ROLLBACK;
+COMMIT;   -- Jika seluruh langkah berhasil
+ROLLBACK; -- Jika ada error di langkah mana pun
 ```
 
-### Penjelasan Tiap Query SQL
-1. **`BEGIN`**: Menandai awal transaksi; semua perubahan setelah ini bersifat sementara sampai `COMMIT`.
-2. **`INSERT INTO pembelian (total) VALUES (0) RETURNING id_pembelian`**: Membuat header lebih dulu agar memperoleh `id_pembelian` (Foreign Key) yang dibutuhkan saat insert ke `detail_pembelian`. Nilai `total` diisi `0` dulu karena total pastinya baru diketahui setelah semua item selesai dihitung.
-3. **`SELECT ... FOR UPDATE`**: Mengunci baris produk terkait (*row-level lock*). Jika pada saat bersamaan ada transaksi penjualan kasir untuk produk yang sama, salah satu akan menunggu sampai transaksi ini selesai (`COMMIT`/`ROLLBACK`) agar stok tidak saling timpa.
-4. **`INSERT INTO detail_pembelian`**: Menyimpan rincian barang. PostgreSQL otomatis mengecek `CHECK (jumlah > 0)`, `CHECK (harga_beli >= 0)`, dan `UNIQUE (id_pembelian, id_produk)`.
-5. **`UPDATE produk SET stok = stok + $1, harga_beli = $2`**: Menambah stok berdasarkan nilai stok terkini di database (`stok + $1`, bukan nilai dari frontend!) dan memperbarui harga modal terakhir.
-6. **`UPDATE pembelian SET total = $1`** -> **`COMMIT`**: Mengisi total sebenarnya lalu mengesahkan seluruh transaksi sekaligus.
-
-### Alur Logic & Pengkondisian (Step-by-Step)
-1. **Parsing JSON Input (`try / catch`)**:
-   - `items = JSON.parse(req.body.items || '[]')`. Jika format JSON rusak, masuk `catch` dan `items` di-set `[]`.
-2. **Validasi keranjang kosong (`if (items.length === 0)`)**:
-   - Jika kosong, langsung redirect ke `/pembelian/tambah?error=...` sebelum membuka koneksi DB.
-3. **Pengurutan `items.sort(...)` berdasarkan `id_produk ASC`**:
-   - **Sangat penting untuk presentasi**: Mengurutkan ID sebelum `FOR UPDATE` mencegah **deadlock** (misal Transaksi A kunci produk 1 lalu tunggu produk 2, sementara Transaksi B kunci produk 2 lalu tunggu produk 1). Dengan urutan menaik, keduanya selalu mengunci produk 1 dulu.
-4. **Ambil 1 koneksi khusus**: `const client = await pool.connect();`.
-5. **Di dalam `try` (`BEGIN` ... `COMMIT`)**:
-   - Buat header `pembelian` dan siapkan `totalPembelian = 0`.
-   - **`for (let i = 0; i < items.length; i++)`**:
-     - **`if (!idProduk || jumlah <= 0 || hargaBeli < 0)`**: Lempar `throw new Error(...)` agar langsung lompat ke `catch` dan memicu `ROLLBACK`.
-     - Jalankan `SELECT ... FOR UPDATE`.
-     - **`if (cekProduk.rows.length === 0)`**: Jika ID produk tidak ada di tabel `produk`, lempar error -> `ROLLBACK`.
-     - Insert `detail_pembelian`, update `produk`, tambahkan `jumlah * hargaBeli` ke `totalPembelian`.
-   - Update `pembelian.total`, jalankan `COMMIT`, lalu redirect ke `/pembelian/:id?success=...`.
-6. **Di dalam `catch (err)`**:
-   - Jalankan `await client.query('ROLLBACK')` untuk membatalkan header, semua detail, dan semua penambahan stok yang sempat terjadi di dalam loop.
-   - Cek kode error PostgreSQL:
-     - **`if (err.code === '23505')`**: Pesan *"Produk yang sama tidak boleh dimasukkan dua kali dalam satu pembelian."*
-     - **`else if (err.code === '23514')`**: Pesan *"Jumlah harus lebih dari 0 dan harga beli tidak boleh negatif."*
-     - Selain itu pakai `err.message`.
-   - Redirect ke `/pembelian/tambah?error=...`.
-7. **Di dalam `finally`**:
-   - `client.release()` wajib dijalankan baik saat sukses maupun error agar koneksi kembali ke `pool`.
+### Alur Logic & Pengkondisian
+1. **Baca input form HTML biasa**:
+   - Karena form memiliki 3 baris `<select name="id_produk">`, `<input name="jumlah">`, dan `<input name="harga_beli">`, Express mengirimnya sebagai array (atau string jika hanya 1 baris).
+   - `Array.isArray(...)` memastikan ketiganya selalu diolah sebagai array.
+2. **Saring baris yang diisi**: Loop `for` hanya memasukkan baris yang `daftarId[i]`-nya tidak kosong ke array `items`.
+3. **`if (items.length === 0)`**: Jika tidak ada produk dipilih, langsung redirect `/pembelian?error=...`.
+4. **Urutkan `items.sort(...)` berdasarkan `id_produk ASC`**: Mencegah **deadlock** saat penguncian `FOR UPDATE`.
+5. **Buka koneksi `client = await pool.connect()` -> `BEGIN`**:
+   - Insert header `pembelian` (`total = 0`) dan ambil `idPembelian`.
+   - Loop setiap item:
+     - **`if (!idProduk || jumlah <= 0)`**: Lempar error -> `ROLLBACK`.
+     - Kunci baris produk dengan `SELECT ... FOR UPDATE`.
+     - **`if (cekProduk.rows.length === 0)`**: Produk tidak ada -> lempar error -> `ROLLBACK`.
+     - **Pengisian otomatis `hargaBeli`**: Jika kolom `harga_beli` di form dikosongkan, otomatis pakai `cekProduk.rows[0].harga_beli` dari database; jika diisi, cek **`if (Number.isNaN(hargaBeli) || hargaBeli < 0)`** -> lempar error.
+     - Insert `detail_pembelian`, update `produk` (`stok = stok + $1, harga_beli = $2`), dan akumulasi `totalPembelian`.
+   - Update `pembelian.total` lalu **`COMMIT`** -> redirect `/pembelian/:id?success=...`.
+6. **`catch (err)`**:
+   - Jalankan **`ROLLBACK`** (semua perubahan dibatalkan).
+   - **`if (err.code === '23505')`**: Produk sama dipilih 2x dalam 1 form (`uq_pembelian_produk`).
+   - **`else if (err.code === '23514')`**: Pelanggaran `CHECK` constraint.
+   - Redirect `/pembelian?error=...`.
+7. **`finally`**: `client.release()`.
 
 ### Keterkaitan ACID & 3NF
-- **Atomicity (A)**: Header `pembelian`, semua `detail_pembelian`, dan update `produk.stok` sukses bersama (`COMMIT`) atau batal bersama (`ROLLBACK`).
-- **Consistency (C)**: Terjaga lewat `CHECK` (`jumlah > 0`, `harga_beli >= 0`) dan `UNIQUE (id_pembelian, id_produk)`.
-- **Isolation (I)**: `SELECT ... FOR UPDATE` + pengurutan `id_produk ASC` mencegah *lost update* dan *deadlock*.
-- **Durability (D)**: Redirect sukses hanya dilakukan setelah `COMMIT` tuntas.
-- **3NF**: `detail_pembelian` tidak menyimpan kolom `subtotal`; `harga_beli` disimpan sebagai harga historis saat pembelian terjadi.
+- **A**: `BEGIN ... COMMIT / ROLLBACK` menjamin semua baris & penambahan stok terjadi sebagai satu kesatuan.
+- **C**: `CHECK` (`jumlah > 0`, `harga_beli >= 0`) dan `UNIQUE (id_pembelian, id_produk)`.
+- **I**: `SELECT ... FOR UPDATE` urut `id_produk ASC` mencegah *lost update* & *deadlock*.
+- **D**: Redirect sukses hanya setelah `COMMIT`.
+- **3NF**: Tanpa kolom `subtotal` di `detail_pembelian`.
 
 ---
 
-## 2.4 `detail(req, res, next)` — `GET /pembelian/:id`
-**Lokasi kode**: `src/controllers/pembelianController.js` (baris 145–178)
-**Tujuan**: Menampilkan rincian satu transaksi pembelian lengkap dengan nama barang dan subtotal.
+## 2.3 `detailPembelian(req, res)` — `GET /pembelian/:id`
+**Tujuan**: Menampilkan rincian 1 transaksi pembelian beserta subtotal tiap item.
 
 ### Blok Kode SQL
-Query 1 — Ambil header pembelian:
 ```sql
-SELECT * FROM pembelian
-WHERE id_pembelian = $1;
-```
-Query 2 — Ambil detail item + nama produk + hitung subtotal:
-```sql
+-- Query 1: Header pembelian
+SELECT * FROM pembelian WHERE id_pembelian = $1;
+
+-- Query 2: Detail item + nama produk + hitung subtotal (3NF)
 SELECT
   db.id_detail_pembelian,
   db.id_produk,
@@ -361,186 +279,59 @@ WHERE db.id_pembelian = $1
 ORDER BY db.id_detail_pembelian ASC;
 ```
 
-### Penjelasan Query SQL
-- `JOIN produk p ON p.id_produk = db.id_produk`: Mengambil `nama_produk` terkini dari tabel `produk` (karena `nama_produk` tidak diduplikasi di `detail_pembelian` sesuai 3NF).
-- `(db.jumlah * db.harga_beli) AS subtotal`: Menghitung `subtotal` langsung saat `SELECT`.
-
-### Alur Logic & Pengkondisian
-1. Ambil `id` dari URL, jalankan Query 1.
-2. **`if (header.rows.length === 0)`**: Jika tidak ada, redirect ke `/pembelian?error=...`.
-3. Jika ada, jalankan Query 2 dan render `pembelian/detail.ejs`.
-
-### Keterkaitan 3NF
-- Membuktikan bahwa menghapus kolom fisik `subtotal` dari tabel `detail_pembelian` tidak mengurangi informasi apa pun di aplikasi, karena nilainya selalu dihitung akurat di query `SELECT` (bebas *update anomaly*).
+### Penjelasan Logic & 3NF
+- Jika `header.rows.length === 0`, redirect `/pembelian?error=...`.
+- `subtotal` dihitung langsung di Query 2 (`db.jumlah * db.harga_beli`), menjaga tabel `detail_pembelian` tetap 3NF.
 
 ---
 
-## 2.5 `remove(req, res)` — `DELETE /pembelian/:id` *(Transaksi ACID)*
-**Lokasi kode**: `src/controllers/pembelianController.js` (baris 181–237)
-**Tujuan**: Menghapus transaksi pembelian dan mengurangi kembali stok yang dulu pernah ditambahkan.
+## 2.4 `hapusPembelian(req, res)` — `DELETE /pembelian/:id` *(Transaksi ACID)*
+**Tujuan**: Menghapus pembelian dan mengurangi kembali stok produk terkait.
 
 ### Urutan Blok Kode SQL (Pada 1 Koneksi `client`)
 ```sql
 BEGIN;
-
--- 1. Kunci header pembelian (cegah double delete paralel)
 SELECT id_pembelian FROM pembelian WHERE id_pembelian = $1 FOR UPDATE;
+SELECT id_produk, jumlah FROM detail_pembelian WHERE id_pembelian = $1 ORDER BY id_produk ASC;
 
--- 2. Ambil semua item yang pernah dibeli, urutkan id_produk ASC
-SELECT id_produk, jumlah FROM detail_pembelian
-WHERE id_pembelian = $1
-ORDER BY id_produk ASC;
-
--- 3. Diulang untuk setiap item: kunci produk lalu kurangi kembali stoknya
+-- Untuk setiap item:
   SELECT stok FROM produk WHERE id_produk = $1 FOR UPDATE;
   UPDATE produk SET stok = stok - $1 WHERE id_produk = $2;
 
--- 4. Hapus header pembelian (detail_pembelian ikut terhapus karena ON DELETE CASCADE)
-DELETE FROM pembelian WHERE id_pembelian = $1;
-
-COMMIT; -- atau ROLLBACK jika gagal (misal stok menjadi negatif)
+DELETE FROM pembelian WHERE id_pembelian = $1; -- ON DELETE CASCADE ke detail_pembelian
+COMMIT; -- atau ROLLBACK jika gagal
 ```
 
-### Penjelasan Query SQL
-- **`SELECT id_pembelian ... FOR UPDATE`**: Mencegah klik hapus 2 kali secara bersamaan mengurangi stok dua kali.
-- **`UPDATE produk SET stok = stok - $1`**: Menarik balik stok yang dulu masuk. Jika sebagian barang ternyata **sudah terlanjur terjual**, hasil `stok - $1` menjadi negatif dan langsung ditolak PostgreSQL oleh constraint `CHECK (stok >= 0)` (`23514`)!
-- **`DELETE FROM pembelian`**: Karena `detail_pembelian` memakai `ON DELETE CASCADE`, seluruh baris detailnya otomatis ikut terhapus oleh PostgreSQL.
-
 ### Alur Logic & Pengkondisian
-1. Buka koneksi `client = await pool.connect()`, jalankan `BEGIN`.
-2. Kunci header dengan `FOR UPDATE`.
-3. **`if (header.rows.length === 0)`**: Jika data sudah tidak ada / sudah dihapus request lain, lempar error -> `ROLLBACK`.
-4. Ambil semua item detail (`ORDER BY id_produk ASC`), lalu **`for`** loop untuk mengunci dan mengurangi stok tiap produk.
-5. Hapus header `pembelian`, lalu **`COMMIT`**, dan redirect `/pembelian?success=...`.
-6. **`catch (err)`**:
-   - Jalankan **`ROLLBACK`** (jika item ke-1 sempat berkurang stoknya lalu item ke-2 gagal karena minus, stok item ke-1 ikut dikembalikan utuh!).
-   - **`if (err.code === '23514')`**: Pesan ramah *"Pembelian tidak bisa dihapus karena sebagian stok sudah terjual (stok tidak boleh minus)."*
-   - Redirect `/pembelian?error=...`.
-7. **`finally`**: `client.release()`.
-
-### Keterkaitan ACID
-- **A, C, I, D lengkap**: Contoh paling jelas dari kombinasi **Atomicity + Consistency (`CHECK stok >= 0`)** saat penghapusan pembelian gagal di tengah loop.
+1. Kunci header pembelian (`FOR UPDATE`); jika `header.rows.length === 0`, lempar error (mencegah *double delete*).
+2. Loop setiap item: kunci `produk` (`FOR UPDATE`) lalu kurangi stoknya (`stok = stok - $1`).
+3. Jika sebagian barang **sudah terlanjur terjual**, pengurangan stok menghasilkan angka negatif -> PostgreSQL menolak lewat `CHECK (stok >= 0)` (`err.code === '23514'`) -> masuk `catch` -> **`ROLLBACK` penuh** (stok item lain yang sempat dikurangi ikut kembali utuh!).
+4. Jika aman, `DELETE FROM pembelian` (`ON DELETE CASCADE` membersihkan `detail_pembelian`) lalu **`COMMIT`**.
 
 ---
 
 # BAGIAN 3: `src/controllers/penjualanController.js`
 
-File ini menangani halaman kasir (POS), proses checkout penjualan, riwayat, cetak struk, serta pembatalan penjualan.
+Menangani halaman kasir, checkout penjualan, riwayat, struk, dan pembatalan penjualan.
 
 ---
 
-## 3.1 `kasir(req, res, next)` — `GET /penjualan/kasir`
-**Lokasi kode**: `src/controllers/penjualanController.js` (baris 4–26)
-**Tujuan**: Menampilkan halaman Kasir beserta daftar produk (dengan fitur pencarian nama).
+## 3.1 `halamanKasir(req, res)` — `GET /penjualan`
+**Tujuan**: Menampilkan halaman utama Kasir (2 kolom: daftar produk + keranjang dinamis).
 
 ### Blok Kode SQL
-Jika ada kata kunci pencarian (`q`):
-```sql
-SELECT * FROM produk
-WHERE nama_produk ILIKE $1
-ORDER BY nama_produk ASC;
-```
-Jika tanpa pencarian:
 ```sql
 SELECT * FROM produk
 ORDER BY nama_produk ASC;
 ```
 
-### Penjelasan & Alur Logic
-1. Ambil `req.query.q` dan `.trim()`.
-2. **`if (cari !== '')`**: Filter dengan `ILIKE`, **`else`**: tampilkan semua produk urut abjad `nama_produk ASC`.
-3. Render `penjualan/kasir.ejs` membawa `produkList` dan `q`.
+### Penjelasan SQL & Logic
+- Mengambil daftar produk urut abjad untuk panel kiri Kasir, lalu merender `penjualan/kasir.ejs` dengan `produkList`, `success`, dan `error`.
 
 ---
 
-## 3.2 `create(req, res)` — `POST /penjualan` *(Transaksi ACID Utama)*
-**Lokasi kode**: `src/controllers/penjualanController.js` (baris 29–151)
-**Tujuan**: Memproses pembayaran pelanggan di kasir — menyimpan nota penjualan, menyimpan detail barang, dan mengurangi stok produk secara atomik dan aman dari *race condition*.
-
-### Urutan Blok Kode SQL (Pada 1 Koneksi `client`)
-
-```sql
--- Langkah 1: Mulai transaksi
-BEGIN;
-
--- Langkah 2: Simpan header penjualan (total sementara 0, pembayaran dari input kasir)
-INSERT INTO penjualan (total, pembayaran) VALUES (0, $1) RETURNING id_penjualan;
-
--- Langkah 3: Diulang dalam for-loop untuk setiap item keranjang (urut id_produk ASC)
-  -- 3a. Kunci baris produk agar tidak direbut transaksi paralel (Isolation)
-  SELECT id_produk, nama_produk, harga_jual, stok
-  FROM produk
-  WHERE id_produk = $1
-  FOR UPDATE;
-
-  -- 3b. Kurangi stok produk
-  UPDATE produk SET stok = stok - $1 WHERE id_produk = $2;
-
-  -- 3c. Simpan detail penjualan dengan harga historis saat ini (tanpa subtotal -> 3NF)
-  INSERT INTO detail_penjualan (id_penjualan, id_produk, jumlah, harga)
-  VALUES ($1, $2, $3, $4);
-
--- Langkah 4: Update total belanja akhir (PostgreSQL cek CHECK pembayaran >= total)
-UPDATE penjualan SET total = $1 WHERE id_penjualan = $2;
-
--- Langkah 5a (Sukses): Simpan permanen
-COMMIT;
-
--- Langkah 5b (Ada error di langkah mana pun): Batalkan seluruhnya
-ROLLBACK;
-```
-
-### Penjelasan Tiap Query SQL
-1. **`INSERT INTO penjualan (total, pembayaran) VALUES (0, $1) RETURNING id_penjualan`**:
-   - Membuat header lebih dulu untuk mendapat `id_penjualan`.
-   - Karena `total = 0` dan `pembayaran >= 0`, constraint `CHECK (pembayaran >= total)` lolos di awal, lalu akan **diuji secara ketat oleh PostgreSQL** pada Langkah 4 saat `total` di-update ke nilai belanja sebenarnya.
-2. **`SELECT id_produk, nama_produk, harga_jual, stok FROM produk WHERE id_produk = $1 FOR UPDATE`**:
-   - Mengambil `harga_jual` dan `stok` **langsung dari database** (bukan percaya pada harga dari browser!) sekaligus mengunci baris produk.
-   - Jika 2 transaksi bersamaan membeli barang terakhir (`stok = 1`), transaksi kedua akan tertahan di baris ini sampai transaksi pertama selesai `COMMIT`, lalu transaksi kedua melihat `stok = 0` dan langsung `ROLLBACK`!
-3. **`UPDATE produk SET stok = stok - $1 WHERE id_produk = $2`**: Mengurangi stok produk secara atomik.
-4. **`INSERT INTO detail_penjualan`**: Menyimpan `hargaJual` dari database sebagai **harga historis (*snapshot*)** agar tidak berubah walau harga produk diubah di masa depan.
-5. **`UPDATE penjualan SET total = $1 WHERE id_penjualan = $2`**:
-   - Mengisi total belanja yang dihitung server.
-   - Jika `pembayaran < totalBelanja`, PostgreSQL otomatis menolak query ini karena melanggar `CONSTRAINT chk_pembayaran_cukup CHECK (pembayaran >= total)` (`err.code = '23514'`).
-
-### Alur Logic & Pengkondisian (Step-by-Step)
-1. **Validasi Pra-Transaksi (Sebelum `BEGIN`)**:
-   - Parse JSON `req.body.items` di dalam `try / catch`.
-   - **`if (items.length === 0)`**: Tolak jika keranjang kosong.
-   - **`if (Number.isNaN(pembayaran) || pembayaran < 0)`**: Tolak jika nominal bayar bukan angka atau negatif.
-   - Urutkan `items` berdasarkan `id_produk ASC` untuk mencegah *deadlock*.
-2. **Mulai Transaksi (`client = await pool.connect()`, `BEGIN`)**:
-   - Insert header `penjualan` -> dapatkan `idPenjualan`, siapkan `totalBelanja = 0`.
-3. **Perulangan `for` Setiap Item Keranjang**:
-   - **`if (!idProduk || jumlah <= 0)`**: Lempar error -> `ROLLBACK`.
-   - Kunci dan baca produk (`SELECT ... FOR UPDATE`).
-   - **`if (hasilProduk.rows.length === 0)`**: Produk tidak ada -> lempar error -> `ROLLBACK`.
-   - **`if (produk.stok < jumlah)`**: Stok kurang -> lempar error dengan info sisa stok & jumlah diminta -> `ROLLBACK` seluruh transaksi (stok item sebelumnya yang sempat dikurangi ikut batal!).
-   - Kurangi stok (`UPDATE produk`), simpan `detail_penjualan`, tambahkan `hargaJual * jumlah` ke `totalBelanja`.
-4. **Update Total & `COMMIT`**:
-   - Jalankan `UPDATE penjualan SET total = $1`. Jika uang kurang, PostgreSQL langsung melempar error `23514` (`chk_pembayaran_cukup`) -> lompat ke `catch`.
-   - Jika valid, jalankan `COMMIT`, lalu redirect ke halaman struk `/penjualan/:id?success=...`.
-5. **Blok `catch (err)` (Penanganan Gagal + `ROLLBACK`)**:
-   - Jalankan `await client.query('ROLLBACK')`.
-   - Cek kode error PostgreSQL untuk menyusun pesan yang jelas:
-     - **`if (err.code === '23505')`**: Produk duplikat dalam 1 nota (`uq_penjualan_produk`).
-     - **`else if (err.code === '23514' && err.constraint === 'chk_pembayaran_cukup')`**: *"Uang pembayaran kurang dari total belanja."*
-     - **`else if (err.code === '23514')`**: Pelanggaran `CHECK` constraint lainnya.
-   - Redirect kembali ke `/penjualan/kasir?error=...`.
-6. **Blok `finally`**: `client.release()`.
-
-### Keterkaitan ACID & 3NF
-- **Atomicity (A)**: Semua langkah (`penjualan`, `detail_penjualan`, `produk.stok`) diikat oleh `BEGIN ... COMMIT / ROLLBACK`.
-- **Consistency (C)**: Ditegakkan oleh `CHECK (stok >= 0)`, `CHECK (jumlah > 0)`, `CHECK (pembayaran >= total)`, dan `UNIQUE (id_penjualan, id_produk)`.
-- **Isolation (I)**: `SELECT ... FOR UPDATE` berurutan `id_produk ASC` mencegah *overselling* dan *deadlock*.
-- **Durability (D)**: Struk baru ditampilkan setelah `COMMIT` selesai dan tercatat di WAL PostgreSQL.
-- **3NF**: Tanpa kolom `subtotal` dan `kembalian` di tabel fisik; menyimpan `harga` sebagai snapshot historis.
-
----
-
-## 3.3 `index(req, res, next)` — `GET /penjualan`
-**Lokasi kode**: `src/controllers/penjualanController.js` (baris 154–178)
-**Tujuan**: Menampilkan riwayat penjualan beserta kembalian dan jumlah item tiap transaksi.
+## 3.2 `riwayatPenjualan(req, res)` — `GET /penjualan/riwayat`
+**Tujuan**: Menampilkan halaman khusus daftar riwayat transaksi penjualan.
 
 ### Blok Kode SQL
 ```sql
@@ -557,34 +348,80 @@ GROUP BY p.id_penjualan
 ORDER BY p.id_penjualan DESC;
 ```
 
-### Penjelasan Query SQL
-- `(p.pembayaran - p.total) AS kembalian`: Menghitung kolom turunan `kembalian` langsung di query agar tabel `penjualan` tetap 3NF.
-- `LEFT JOIN detail_penjualan` + `COUNT(dp.id_detail)::int`: Menghitung jumlah baris item pada setiap nota penjualan.
-- `ORDER BY p.id_penjualan DESC`: Urutan dari nota terbaru ke terlama.
-
-### Alur Logic & Pengkondisian
-- Eksekusi query di dalam `try`, lalu render `penjualan/index.ejs`. Jika gagal, teruskan ke `next(err)`.
+### Penjelasan SQL & Logic
+- `(p.pembayaran - p.total) AS kembalian` dihitung langsung di query `SELECT` agar tabel `penjualan` bebas ketergantungan transitif (3NF).
+- Render `penjualan/riwayat.ejs` dengan `penjualanList`, `success`, dan `error`.
 
 ---
 
-## 3.4 `detail(req, res, next)` — `GET /penjualan/:id`
-**Lokasi kode**: `src/controllers/penjualanController.js` (baris 181–217)
-**Tujuan**: Menampilkan detail nota / struk penjualan yang siap dicetak.
+## 3.3 `tambahPenjualan(req, res)` — `POST /penjualan` *(Transaksi ACID Utama)*
+**Tujuan**: Memproses transaksi kasir — mencatat nota, menyimpan detail barang, mengurangi stok produk, dan memvalidasi kecukupan pembayaran secara atomik.
+
+### Urutan Blok Kode SQL (Pada 1 Koneksi `client`)
+```sql
+BEGIN;
+
+-- 1. Buat header penjualan awal (total = 0 untuk mendapatkan id_penjualan)
+INSERT INTO penjualan (total, pembayaran) VALUES (0, $1) RETURNING id_penjualan;
+
+-- 2. Diulang untuk setiap barang yang dipilih (urut id_produk ASC)
+  SELECT id_produk, nama_produk, harga_jual, stok FROM produk WHERE id_produk = $1 FOR UPDATE;
+  UPDATE produk SET stok = stok - $1 WHERE id_produk = $2;
+  INSERT INTO detail_penjualan (id_penjualan, id_produk, jumlah, harga) VALUES ($1, $2, $3, $4);
+
+-- 3. Update total belanja akhir (PostgreSQL mengecek CHECK pembayaran >= total)
+UPDATE penjualan SET total = $1 WHERE id_penjualan = $2;
+
+COMMIT;   -- Jika seluruh langkah valid
+ROLLBACK; -- Jika stok kurang, uang kurang, produk duplikat, atau error lain
+```
+
+### Alur Logic & Pengkondisian
+1. **Baca input form HTML biasa**: Ambil array `id_produk`, `jumlah`, serta `pembayaran` dari `req.body`. Kumpulkan hanya baris yang produknya dipilih ke array `items`.
+2. **Validasi awal (sebelum `BEGIN`)**:
+   - **`if (items.length === 0)`**: Tolak jika belum ada produk dipilih.
+   - **`if (Number.isNaN(pembayaran) || pembayaran < 0)`**: Tolak jika uang bayar tidak valid.
+3. **Urutkan `items.sort(...)` berdasarkan `id_produk ASC`**: Mencegah **deadlock** saat lock `FOR UPDATE`.
+4. **Mulai Transaksi (`client = await pool.connect()` -> `BEGIN`)**:
+   - Insert header `penjualan` (`total = 0, pembayaran`) dan simpan `idPenjualan`.
+   - Loop setiap item:
+     - **`if (!idProduk || jumlah <= 0)`**: Lempar error -> `ROLLBACK`.
+     - Kunci dan baca baris produk (`SELECT ... FOR UPDATE`). Harga jual diambil resmi dari database, bukan dari browser.
+     - **`if (hasilProduk.rows.length === 0)`**: Produk tidak ada -> lempar error -> `ROLLBACK`.
+     - **`if (produk.stok < jumlah)`**: Stok tidak cukup -> lempar error -> **`ROLLBACK`** (stok barang sebelumnya di loop yang sempat berkurang ikut dibatalkan!).
+     - Kurangi stok (`UPDATE produk`), insert `detail_penjualan` (harga historis), tambahkan ke `totalBelanja`.
+   - Jalankan `UPDATE penjualan SET total = $1 WHERE id_penjualan = $2`:
+     - Jika `pembayaran < totalBelanja`, PostgreSQL langsung menolak lewat `CONSTRAINT chk_pembayaran_cukup CHECK (pembayaran >= total)` (`err.code = '23514'`) -> lompat ke `catch`.
+   - Jalankan **`COMMIT`** -> redirect `/penjualan/:id?success=...`.
+5. **`catch (err)`**:
+   - Jalankan **`ROLLBACK`**.
+   - Pemetaan error PostgreSQL:
+     - **`23505`**: Produk sama dipilih dua kali dalam 1 nota.
+     - **`23514` (`chk_pembayaran_cukup`)**: *"Uang pembayaran kurang dari total belanja."*
+     - **`23514` (lainnya)**: Pelanggaran batas nilai `CHECK`.
+   - Redirect `/penjualan?error=...`.
+6. **`finally`**: `client.release()`.
+
+### Keterkaitan ACID & 3NF
+- **A**: Semua query terikat `BEGIN ... COMMIT / ROLLBACK`.
+- **C**: `CHECK (stok >= 0)`, `CHECK (jumlah > 0)`, `CHECK (pembayaran >= total)`, `UNIQUE (id_penjualan, id_produk)`.
+- **I**: `SELECT ... FOR UPDATE` menjamin dari 5 request paralel berebut stok `1`, hanya tepat 1 yang `COMMIT` dan 4 lainnya `ROLLBACK` (stok akhir tepat `0`).
+- **D**: Struk hanya tampil setelah `COMMIT`.
+- **3NF**: Tanpa kolom `subtotal`/`kembalian`; `harga` adalah snapshot historis.
+
+---
+
+## 3.4 `detailPenjualan(req, res)` — `GET /penjualan/:id`
+**Tujuan**: Menampilkan halaman struk penjualan siap cetak.
 
 ### Blok Kode SQL
-Query 1 — Header penjualan + hitung kembalian:
 ```sql
-SELECT
-  id_penjualan,
-  tanggal,
-  total,
-  pembayaran,
-  (pembayaran - total) AS kembalian
+-- Query 1: Header penjualan + hitung kembalian (3NF)
+SELECT id_penjualan, tanggal, total, pembayaran, (pembayaran - total) AS kembalian
 FROM penjualan
 WHERE id_penjualan = $1;
-```
-Query 2 — Detail barang + nama produk + hitung subtotal:
-```sql
+
+-- Query 2: Detail item + nama produk + hitung subtotal (3NF)
 SELECT
   dp.id_detail,
   dp.id_produk,
@@ -598,79 +435,47 @@ WHERE dp.id_penjualan = $1
 ORDER BY dp.id_detail ASC;
 ```
 
-### Alur Logic & Pengkondisian
-1. Ambil `id` dari URL, jalankan Query 1.
-2. **`if (header.rows.length === 0)`**: Jika nota tidak ditemukan, redirect ke `/penjualan?error=...`.
-3. Jika ada, jalankan Query 2 dan render `penjualan/detail.ejs`.
-
-### Keterkaitan 3NF
-- Baik `kembalian` maupun `subtotal` dihitung saat dibaca (*on-the-fly*) sehingga tidak ada ketergantungan transitif di dalam tabel `penjualan` maupun `detail_penjualan`.
+### Penjelasan Logic & 3NF
+- Jika `header.rows.length === 0`, redirect `/penjualan?error=...`.
+- Baik `kembalian` maupun `subtotal` dihitung *on-the-fly* saat `SELECT`.
 
 ---
 
-## 3.5 `remove(req, res)` — `DELETE /penjualan/:id` *(Transaksi ACID)*
-**Lokasi kode**: `src/controllers/penjualanController.js` (baris 220–270)
-**Tujuan**: Membatalkan/menghapus nota penjualan dan mengembalikan stok barang ke tabel `produk` secara atomik.
+## 3.5 `hapusPenjualan(req, res)` — `DELETE /penjualan/:id` *(Transaksi ACID)*
+**Tujuan**: Membatalkan/menghapus nota penjualan dan mengembalikan stok produk secara atomik.
 
 ### Urutan Blok Kode SQL (Pada 1 Koneksi `client`)
 ```sql
 BEGIN;
-
--- 1. Kunci header penjualan agar tidak bisa dihapus 2x bersamaan
 SELECT id_penjualan FROM penjualan WHERE id_penjualan = $1 FOR UPDATE;
+SELECT id_produk, jumlah FROM detail_penjualan WHERE id_penjualan = $1 ORDER BY id_produk ASC;
 
--- 2. Ambil semua item yang pernah terjual pada nota ini (urut id_produk ASC)
-SELECT id_produk, jumlah FROM detail_penjualan
-WHERE id_penjualan = $1
-ORDER BY id_produk ASC;
-
--- 3. Diulang untuk tiap item: kunci produk lalu kembalikan stoknya
+-- Untuk setiap item:
   SELECT stok FROM produk WHERE id_produk = $1 FOR UPDATE;
   UPDATE produk SET stok = stok + $1 WHERE id_produk = $2;
 
--- 4. Hapus header penjualan (detail_penjualan otomatis ikut terhapus via ON DELETE CASCADE)
-DELETE FROM penjualan WHERE id_penjualan = $1;
-
-COMMIT; -- atau ROLLBACK jika terjadi error
+DELETE FROM penjualan WHERE id_penjualan = $1; -- ON DELETE CASCADE ke detail_penjualan
+COMMIT; -- atau ROLLBACK jika gagal
 ```
 
 ### Alur Logic & Pengkondisian
-1. Ambil `client = await pool.connect()`, jalankan `BEGIN`.
-2. Kunci baris `penjualan` dengan `FOR UPDATE`.
-3. **`if (header.rows.length === 0)`**: Jika penjualan sudah tidak ada (misal baru saja dihapus oleh request paralel lain), lempar error -> `ROLLBACK` agar stok tidak dikembalikan dua kali!
-4. Ambil semua item dari `detail_penjualan` (`ORDER BY id_produk ASC`).
-5. **`for` loop**: Kunci tiap baris `produk` (`FOR UPDATE`), lalu tambahkan stok kembali (`stok = stok + $1`).
-6. Hapus header `penjualan` (`ON DELETE CASCADE` membersihkan `detail_penjualan`).
-7. Jalankan **`COMMIT`** dan redirect ke `/penjualan?success=...`.
-8. **`catch (err)`**: Jalankan **`ROLLBACK`** lalu redirect `/penjualan?error=...`.
-9. **`finally`**: `client.release()`.
-
-### Keterkaitan ACID
-- **Atomicity (A)**: Pengembalian stok semua item dan penghapusan nota terjadi sebagai 1 paket utuh.
-- **Isolation (I)**: `FOR UPDATE` pada `penjualan` mencegah *double refund* (stok bertambah ganda), dan `FOR UPDATE` pada `produk` mencegah bentrok dengan kasir yang sedang menjual barang yang sama.
-- **Consistency (C) & Durability (D)**: `ON DELETE CASCADE` memastikan tidak ada detail yatim, dan hasil tersimpan permanen setelah `COMMIT`.
+1. Kunci header penjualan (`FOR UPDATE`); jika sudah terhapus (`header.rows.length === 0`), lempar error -> `ROLLBACK` (cegah stok kembali ganda).
+2. Loop semua item (urut `id_produk ASC`), kunci produk (`FOR UPDATE`), dan tambahkan stok kembali (`stok + $1`).
+3. Hapus header `penjualan` (`ON DELETE CASCADE` otomatis menghapus `detail_penjualan`), lalu **`COMMIT`**.
 
 ---
 
 # BAGIAN 4: Contekan Tanya-Jawab Presentasi (FAQ Dosen)
 
-1. **Kenapa saat transaksi `create` memakai `client = await pool.connect()`, padahal di `produkController` cukup `pool.query()`?**
-   > Karena transaksi `BEGIN ... COMMIT / ROLLBACK` harus berjalan pada **satu koneksi database yang sama**. Jika memakai `pool.query()`, tiap perintah bisa dikirim lewat koneksi yang berbeda-beda sehingga `BEGIN` dan `COMMIT`-nya tidak nyambung.
-
-2. **Kenapa `items.sort(...)` berdasarkan `id_produk ASC` sebelum menjalankan `SELECT ... FOR UPDATE`?**
-   > Untuk **mencegah deadlock**. Jika dua transaksi paralel sama-sama membeli produk ID 1 dan ID 2, keduanya akan selalu mengunci produk ID 1 lebih dulu lalu ID 2, sehingga tidak pernah saling tunggu-menunggu secara melingkar.
-
-3. **Kenapa `INSERT INTO penjualan` diisi `total = 0` dulu, baru di-`UPDATE` di akhir?**
-   > Karena kita butuh `id_penjualan` lebih dulu (via `RETURNING id_penjualan`) untuk menjadi Foreign Key saat menyimpan baris-baris `detail_penjualan`, sementara nilai `total` yang akurat baru diketahui setelah semua item dihitung menggunakan harga resmi dari database.
-
-4. **Kenapa `harga` disimpan lagi di `detail_penjualan` padahal sudah ada `harga_jual` di tabel `produk`? Apakah itu melanggar 3NF?**
-   > **Tidak melanggar 3NF.** `produk.harga_jual` adalah harga terkini yang bisa berubah sewaktu-waktu, sedangkan `detail_penjualan.harga` adalah **harga historis saat transaksi terjadi** (*snapshot*). Jika tidak disimpan, mengubah harga produk hari ini akan mengubah total nota minggu lalu.
-
-5. **Kenapa kolom `subtotal` dan `kembalian` tidak disimpan di tabel?**
-   > Karena keduanya adalah **atribut turunan** (`subtotal = jumlah × harga` dan `kembalian = pembayaran - total`) yang menimbulkan **ketergantungan transitif** di dalam tabel (melanggar **3NF**) dan rawan *update anomaly*. Keduanya dihitung langsung di query `SELECT`.
-
-6. **Apa yang terjadi jika kita lupa memanggil `client.release()` di blok `finally`?**
-   > Koneksi yang dipinjam dari `pg.Pool` tidak pernah dikembalikan (*connection leak*). Setelah beberapa transaksi (default pool 10 koneksi), aplikasi akan macet (*hang*) karena semua koneksi pool habis terpakai.
-
-7. **Apa yang terjadi jika 2 transaksi paralel mencoba membeli barang terakhir yang stoknya tinggal `1`?**
-   > Transaksi pertama mengunci baris produk dengan `SELECT ... FOR UPDATE`, mengurangi stok menjadi `0`, lalu `COMMIT`. Transaksi kedua menunggu sampai lock dilepas, lalu membaca stok terbaru (`0`), melihat stok tidak cukup, dan otomatis menjalankan `ROLLBACK`. Stok akhir tepat `0` (tidak pernah minus).
+1. **Kenapa transaksi memakai `client = await pool.connect()`, bukan `pool.query()`?**
+   > Karena `BEGIN ... COMMIT / ROLLBACK` harus berjalan di **satu koneksi yang sama**. Jika memakai `pool.query()`, tiap perintah bisa berpindah koneksi sehingga transaksi tidak terikat.
+2. **Kenapa `items.sort(...)` urut `id_produk ASC` sebelum `FOR UPDATE`?**
+   > Untuk **mencegah deadlock** saat dua transaksi paralel mengunci lebih dari satu produk yang sama.
+3. **Kenapa `INSERT INTO penjualan` diisi `total = 0` dulu baru di-`UPDATE` di akhir?**
+   > Agar mendapat `id_penjualan` (via `RETURNING`) untuk Foreign Key `detail_penjualan`, sementara total resmi baru diketahui setelah semua item dihitung menggunakan harga dari database.
+4. **Apakah menyimpan `harga` di `detail_penjualan` melanggar 3NF?**
+   > **Tidak**, karena itu adalah **harga historis saat transaksi terjadi** (*snapshot*), bukan salinan yang bergantung pada harga terkini di tabel `produk`.
+5. **Kenapa `subtotal` dan `kembalian` tidak disimpan sebagai kolom tabel?**
+   > Keduanya adalah atribut turunan (ketergantungan transitif yang melanggar **3NF** dan rawan *update anomaly*), sehingga dihitung langsung pada query `SELECT`.
+6. **Apa efeknya jika lupa `client.release()` di blok `finally`?**
+   > Terjadi *connection leak* — koneksi tidak kembali ke pool sehingga setelah batas pool penuh (default 10), aplikasi akan macet (*hang*).

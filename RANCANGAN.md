@@ -1,19 +1,23 @@
 # Rancangan Proyek Akhir Basis Data: Aplikasi Kasir Warung / Toko
 
-Dokumen ini berisi rancangan sederhana untuk proyek akhir mata kuliah **Basis Data**: membangun aplikasi **Kasir Toko** menggunakan **Node.js**, **Express.js**, **EJS**, dan **PostgreSQL** dengan skema database **5 tabel inti yang memenuhi aturan 3NF**, implementasi **CRUD**, serta **Manajemen Transaksi & Prinsip ACID** (`BEGIN`, `SELECT ... FOR UPDATE`, `COMMIT`, dan `ROLLBACK`).
+Dokumen ini berisi rancangan sederhana dan mudah dipahami untuk proyek akhir mata kuliah **Basis Data**: membangun aplikasi **Kasir Toko** menggunakan **Node.js**, **Express.js**, **EJS**, dan **PostgreSQL** dengan skema database **5 tabel inti yang memenuhi aturan 3NF**, implementasi **CRUD** (`GET`, `POST`, `PUT`, `DELETE`), serta **Manajemen Transaksi & Prinsip ACID** (`BEGIN`, `SELECT ... FOR UPDATE`, `COMMIT`, dan `ROLLBACK`).
 
 ---
 
-## 1. Ruang Lingkup Pengguna & Antarmuka
+## 1. Ruang Lingkup Pengguna & Prinsip Penyederhanaan
 
-- **Pengguna Tunggal (Kasir / Penjual)**: Aplikasi digunakan langsung oleh kasir atau pemilik warung/toko untuk mengelola barang, mencatat pembelian stok, dan memproses transaksi penjualan.
-- **Tanpa Tampilan Pembeli**: Tidak ada halaman katalog publik, keranjang belanja online, maupun akun khusus untuk pembeli.
-- **Tanpa Login / Multi-Role**: Seluruh fitur langsung dapat diakses melalui satu antarmuka kasir agar tetap sederhana dan fokus pada pengelolaan basis data.
+- **Pengguna Tunggal (Kasir / Penjual)**: Aplikasi digunakan langsung oleh kasir atau pemilik warung/toko — tanpa halaman pembeli dan tanpa sistem login/multi-role.
 - **Menu Utama (Navigasi Kasir)**:
-  1. **Kasir (Penjualan)** — mencatat transaksi pembelian pelanggan, mengurangi stok otomatis, dan mencetak struk.
-  2. **Riwayat Penjualan** — melihat daftar & detail transaksi penjualan serta membatalkan/menghapus transaksi.
-  3. **Pembelian (Restock)** — mencatat pembelian barang dari pemasok untuk menambah stok serta melihat riwayatnya.
-  4. **Data Produk** — mengelola master barang (CRUD nama, harga beli, harga jual, dan stok).
+  1. **Penjualan (Kasir)** (`/penjualan`) — form input penjualan kasir 2 kolom (daftar produk & keranjang).
+  2. **Riwayat Penjualan** (`/penjualan/riwayat`) — melihat daftar transaksi penjualan, cetak struk, dan hapus/batalkan penjualan.
+  3. **Pembelian (Restock)** (`/pembelian`) — form pembelian barang dari pemasok (stok masuk) dan riwayat pembelian.
+  4. **Data Produk** (`/produk`) — mengelola master barang (CRUD nama, harga beli, harga jual, dan stok).
+- **Kode Sederhana & Transparan (Ramah Pemula)**:
+  - Mempertahankan arsitektur **MVC** (`routes/` + `controllers/` + `views/`) dan HTTP method `GET`, `POST`, `PUT`, `DELETE` (`method-override`).
+  - Penulisan router ringkas langsung ke nama fungsi controller (contoh: `router.get('/', daftarProduk)`).
+  - Seluruh fungsi controller hanya memakai parameter **`(req, res)`** — tanpa `next(err)` dan tanpa middleware `res.locals` global.
+  - **Form barang dinamis tanpa `JSON.parse`**: Halaman Kasir memakai keranjang klik `+ Tambah` (2 kolom) dan halaman Pembelian memakai tombol `+ Tambah Baris` dengan script sederhana di `src/public/script.js`. Setiap baris memakai field HTML biasa (`name="id_produk"`, `name="jumlah"`, `name="harga_beli"`) sehingga controller tetap sederhana.
+  - Pesan notifikasi (`success` / `error`) dikirim eksplisit di setiap `res.render(...)`.
 
 ---
 
@@ -25,7 +29,7 @@ Dokumen ini berisi rancangan sederhana untuk proyek akhir mata kuliah **Basis Da
 | **View Engine** | EJS (`ejs`) | Merender halaman HTML dinamis dari server. |
 | **Database** | PostgreSQL | RDBMS utama dengan dukungan penuh transaksi ACID dan constraint integritas. |
 | **Driver DB** | `pg` (`node-postgres`) | Menjalankan query SQL langsung serta kendali eksplisit `BEGIN`, `FOR UPDATE`, `COMMIT`, dan `ROLLBACK`. |
-| **Pendukung** | `dotenv`, `method-override` | Konfigurasi `.env` dan dukungan method `PUT` / `DELETE` pada form EJS. |
+| **Pendukung** | `dotenv`, `method-override` | Konfigurasi `.env` dan dukungan method `PUT` / `DELETE` pada form HTML EJS. |
 | **UI** | Bootstrap 5 (CDN) | Styling antarmuka sederhana tanpa perlu proses build CSS. |
 
 ---
@@ -35,38 +39,45 @@ Dokumen ini berisi rancangan sederhana untuk proyek akhir mata kuliah **Basis Da
 ```text
 kasirToko/
 ├── database/
-│   ├── schema.sql                   # DDL 5 tabel 3NF dan constraint PostgreSQL
-│   └── seed.sql                     # Data awal produk contoh
+│   ├── schema.sql                   # DDL 5 tabel 3NF, constraint, dan index PostgreSQL
+│   ├── seed.sql                     # Data awal produk & contoh transaksi
+│   ├── create-db.js                 # Utilitas buat database sesuai .env
+│   ├── run-sql.js                   # Utilitas jalankan file SQL
+│   ├── test-db.js                   # Cek koneksi PostgreSQL
+│   ├── erd-chen.png                 # Diagram ERD Notasi Chen (PNG)
+│   └── erd-chen.svg                 # Diagram ERD Notasi Chen (SVG)
 ├── src/
 │   ├── config/
 │   │   └── db.js                    # Konfigurasi koneksi pg.Pool
 │   ├── controllers/
-│   │   ├── produkController.js      # CRUD Produk
-│   │   ├── pembelianController.js   # Pembelian stok (ACID: BEGIN/COMMIT/ROLLBACK), Riwayat, Hapus/Batal
-│   │   └── penjualanController.js   # Kasir POS (ACID: BEGIN/COMMIT/ROLLBACK), Riwayat, Struk, Hapus/Batal
+│   │   ├── produkController.js      # CRUD Produk (req, res)
+│   │   ├── pembelianController.js   # Pembelian stok ACID (req, res)
+│   │   └── penjualanController.js   # Kasir & Penjualan ACID (req, res)
 │   ├── routes/
-│   │   ├── produkRoutes.js
-│   │   ├── pembelianRoutes.js
-│   │   └── penjualanRoutes.js
-│   ├── views/
-│   │   ├── partials/                # header.ejs, navbar.ejs, footer.ejs
-│   │   ├── produk/                  # index.ejs, form.ejs
-│   │   ├── pembelian/               # create.ejs, index.ejs, detail.ejs
-│   │   └── penjualan/               # kasir.ejs, index.ejs, detail.ejs
-│   └── public/
-│       └── js/
-│           └── transaksi.js         # Keranjang dinamis & hitung estimasi total/kembalian
+│   │   ├── produkRoutes.js          # router.get('/', daftarProduk), dst.
+│   │   ├── pembelianRoutes.js       # router.get('/', halamanPembelian), dst.
+│   │   └── penjualanRoutes.js       # router.get('/', halamanKasir), router.get('/riwayat', riwayatPenjualan), dst.
+│   ├── public/
+│   │   └── script.js                # Script sederhana keranjang kasir & tambah baris restock
+│   └── views/
+│       ├── partials/
+│       │   └── nav.ejs              # Menu navigasi sederhana
+│       ├── produk/                  # index.ejs, form.ejs
+│       ├── pembelian/               # index.ejs, detail.ejs
+│       └── penjualan/               # kasir.ejs, riwayat.ejs, detail.ejs
+├── tests/
+│   └── acid-test.js                 # Pengujian otomatis 8 skenario CRUD & ACID
 ├── .env.example
 ├── package.json
-├── server.js                        # Entry point Express
-└── RANCANGAN.md
+├── server.js                        # Entry point Express ringkas
+├── RANCANGAN.md
+├── DOKUMENTASI_SQL.md
+└── README.md
 ```
 
 ---
 
 ## 4. Gambaran Alur Jual Beli & Struktur Database (5 Tabel Inti)
-
-Agar proses pembelian barang dari pemasok dapat diketahui item barangnya dan otomatis menambah stok di tabel `produk`, struktur database menggunakan **5 tabel inti**:
 
 | No | Nama Tabel | Fungsi |
 | :-: | :--- | :--- |
@@ -165,7 +176,7 @@ erDiagram
 | `id_produk` | `BIGINT` | `NOT NULL, FK -> produk (ON DELETE RESTRICT)` | Referensi barang dibeli |
 | `jumlah` | `INTEGER` | `NOT NULL, CHECK (jumlah > 0)` | Jumlah unit dibeli |
 | `harga_beli` | `NUMERIC(12,2)` | `NOT NULL, CHECK (harga_beli >= 0)` | Harga beli historis saat transaksi |
-| *(Composite Unique)* | - | `UNIQUE (id_pembelian, id_produk)` | Mencegah produk duplikat pada 1 transaksi pembelian |
+| *(Composite Unique)* | - | `UNIQUE (id_pembelian, id_produk)` | Mencegah produk duplikat pada 1 pembelian |
 
 #### D. Tabel `penjualan`
 | Kolom | Tipe Data | Constraint | Keterangan |
@@ -184,33 +195,27 @@ erDiagram
 | `id_produk` | `BIGINT` | `NOT NULL, FK -> produk (ON DELETE RESTRICT)` | Referensi barang terjual |
 | `jumlah` | `INTEGER` | `NOT NULL, CHECK (jumlah > 0)` | Jumlah unit terjual |
 | `harga` | `NUMERIC(12,2)` | `NOT NULL, CHECK (harga >= 0)` | Harga jual historis saat transaksi |
-| *(Composite Unique)* | - | `UNIQUE (id_penjualan, id_produk)` | Mencegah produk duplikat pada 1 struk penjualan |
+| *(Composite Unique)* | - | `UNIQUE (id_penjualan, id_produk)` | Mencegah produk duplikat pada 1 struk |
 
 ---
 
 ### 5.3 Pembuktian Kepatuhan Normalisasi (1NF -> 2NF -> 3NF)
 
-Agar desain tidak hanya sederhana tetapi juga **kuat secara teori Basis Data**, beberapa penyesuaian khusus dilakukan untuk memastikan seluruh tabel memenuhi **3NF**:
-
 1. **1NF (First Normal Form)**
-   - Setiap kolom hanya menyimpan nilai atomik (tunggal) dan tidak ada *repeating groups* (daftar barang per transaksi dipisahkan ke tabel `detail_pembelian` dan `detail_penjualan`).
-   - Setiap tabel memiliki Primary Key yang jelas.
+   - Setiap kolom menyimpan nilai atomik (tunggal), tidak ada *repeating groups* (rincian barang dipisah ke `detail_pembelian` dan `detail_penjualan`), dan setiap tabel memiliki Primary Key.
 2. **2NF (Second Normal Form)**
-   - Sudah memenuhi 1NF.
-   - Setiap tabel menggunakan *single-column Primary Key* (`id_produk`, `id_pembelian`, `id_detail_pembelian`, `id_penjualan`, `id_detail`), sehingga tidak mungkin ada *partial dependency*.
-   - Bahkan jika ditinjau dari *candidate key* komposit `(id_penjualan, id_produk)` pada `detail_penjualan` dan `(id_pembelian, id_produk)` pada `detail_pembelian`, kolom `jumlah` dan `harga` bergantung penuh pada kombinasi kedua FK tersebut.
+   - Sudah 1NF dan semua tabel memakai *single-column Primary Key* sehingga tidak ada *partial dependency*. Ditinjau dari *candidate key* `(id_penjualan, id_produk)` dan `(id_pembelian, id_produk)`, kolom `jumlah` dan `harga` bergantung penuh pada keduanya.
 3. **3NF (Third Normal Form — Bebas Ketergantungan Transitif)**
-   - **Penghapusan kolom turunan `subtotal` dari tabel detail**: Pada rancangan awal terdapat kolom `subtotal = jumlah * harga`. Secara formal 3NF, `{jumlah, harga} -> subtotal` merupakan **ketergantungan transitif** (kolom non-key bergantung pada kolom non-key lain di tabel yang sama) yang rawan *update anomaly* bila `jumlah` berubah namun `subtotal` lupa diubah. Oleh karena itu, `subtotal` **tidak disimpan sebagai kolom fisik**, melainkan dihitung langsung pada query `SELECT` (`(jumlah * harga) AS subtotal`).
-   - **Tidak menyimpan kolom turunan `kembalian` di `penjualan`**: `kembalian = pembayaran - total` juga merupakan atribut turunan intra-tabel (`{total, pembayaran} -> kembalian`), sehingga dihitung langsung saat query `SELECT` (`(pembayaran - total) AS kembalian`).
-   - **Kolom `harga` di `detail_penjualan` & `harga_beli` di `detail_pembelian` BUKAN pelanggaran 3NF**: Nilai tersebut adalah **harga historis saat transaksi berlangsung** (*snapshot*), bukan salinan bergantung fungsional pada `produk.harga_jual` / `produk.harga_beli` yang dapat berubah sewaktu-waktu. Menyimpannya wajib agar nilai transaksi lama tetap akurat saat harga barang naik/turun.
-   - **Status kolom `total` di `penjualan` dan `pembelian`**: Di dalam tabel masing-masing tidak terjadi ketergantungan transitif (`id_penjualan -> {tanggal, total, pembayaran}` dan `id_pembelian -> {tanggal, total}`). Secara antar-tabel, `total` merupakan ringkasan agregasi (*controlled summary*) yang dipertahankan agar constraint `CHECK (pembayaran >= total)` dapat ditegakkan langsung oleh PostgreSQL, sementara konsistensinya dijaga penuh oleh transaksi ACID.
+   - **Tanpa kolom fisik `subtotal` pada tabel detail**: `{jumlah, harga} -> subtotal` adalah ketergantungan transitif yang rawan *update anomaly*. `subtotal` dihitung langsung pada query `SELECT` (`(jumlah * harga) AS subtotal`).
+   - **Tanpa kolom fisik `kembalian` pada `penjualan`**: `{total, pembayaran} -> kembalian` juga ketergantungan transitif, sehingga dihitung pada query `SELECT` (`(pembayaran - total) AS kembalian`).
+   - **Harga historis di tabel detail tetap valid 3NF**: `detail_penjualan.harga` dan `detail_pembelian.harga_beli` adalah *snapshot* harga saat transaksi terjadi, bukan salinan yang bergantung pada harga terkini di `produk`.
+   - **Status `total` pada `penjualan` dan `pembelian`**: Tidak ada ketergantungan transitif di dalam tabelnya sendiri; dipertahankan agar constraint `CHECK (pembayaran >= total)` ditegakkan langsung oleh PostgreSQL dan dijaga konsistensinya oleh transaksi ACID.
 
 ---
 
 ### 5.4 SQL PostgreSQL (`database/schema.sql`)
 
 ```sql
--- 1. Tabel Produk
 CREATE TABLE produk (
     id_produk BIGSERIAL PRIMARY KEY,
     nama_produk VARCHAR(100) NOT NULL,
@@ -219,14 +224,12 @@ CREATE TABLE produk (
     stok INTEGER NOT NULL DEFAULT 0 CHECK (stok >= 0)
 );
 
--- 2. Tabel Pembelian (Header)
 CREATE TABLE pembelian (
     id_pembelian BIGSERIAL PRIMARY KEY,
     tanggal TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     total NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (total >= 0)
 );
 
--- 3. Tabel Detail Pembelian (3NF: tanpa kolom fisik subtotal)
 CREATE TABLE detail_pembelian (
     id_detail_pembelian BIGSERIAL PRIMARY KEY,
     id_pembelian BIGINT NOT NULL REFERENCES pembelian(id_pembelian) ON DELETE CASCADE,
@@ -236,7 +239,6 @@ CREATE TABLE detail_pembelian (
     CONSTRAINT uq_pembelian_produk UNIQUE (id_pembelian, id_produk)
 );
 
--- 4. Tabel Penjualan (Header)
 CREATE TABLE penjualan (
     id_penjualan BIGSERIAL PRIMARY KEY,
     tanggal TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -245,7 +247,6 @@ CREATE TABLE penjualan (
     CONSTRAINT chk_pembayaran_cukup CHECK (pembayaran >= total)
 );
 
--- 5. Tabel Detail Penjualan (3NF: tanpa kolom fisik subtotal)
 CREATE TABLE detail_penjualan (
     id_detail BIGSERIAL PRIMARY KEY,
     id_penjualan BIGINT NOT NULL REFERENCES penjualan(id_penjualan) ON DELETE CASCADE,
@@ -260,47 +261,33 @@ CREATE TABLE detail_penjualan (
 
 ## 6. Penerapan Manajemen Transaksi & Prinsip ACID
 
-Semua operasi transaksi dijalankan pada **satu koneksi `client = await pool.connect()`** yang sama dan selalu dilepas dengan `client.release()` pada blok `finally`.
+Semua operasi transaksi dijalankan pada **satu koneksi `client = await pool.connect()`** dan selalu dilepas lewat `client.release()` pada blok `finally`.
 
-### 6.1 Detail Lokasi & Cara Implementasi Tiap Prinsip ACID
+### 6.1 Pemetaan Fitur terhadap Prinsip ACID
 
-| Prinsip ACID | Bagian / Lokasi yang Mengimplementasikan | Mekanisme Teknis & Contoh Kasus |
-| :--- | :--- | :--- |
-| **A — Atomicity** *(Semua berhasil atau semua batal)* | - `POST /penjualan` (`penjualanController.js`)<br>- `POST /pembelian` (`pembelianController.js`)<br>- `DELETE /penjualan/:id` (`penjualanController.js`)<br>- `DELETE /pembelian/:id` (`pembelianController.js`) | - Setiap operasi multi-tabel dibungkus `BEGIN ... COMMIT` dan `ROLLBACK` pada blok `catch`.<br>- Pada **penjualan**: insert `penjualan`, insert `detail_penjualan`, dan pengurangan `produk.stok` menyatu. Jika uang kurang atau salah satu item stoknya tidak cukup, `ROLLBACK` membatalkan seluruh transaksi.<br>- Pada **pembelian**: insert `pembelian`, insert `detail_pembelian`, dan penambahan `produk.stok` menyatu. Jika salah satu baris tidak valid, `ROLLBACK` membatalkan seluruhnya.<br>- Pada **hapus pembelian**: jika pengurangan stok balik gagal karena stok bakal minus, penghapusan header/detail ikut dibatalkan (`ROLLBACK`). |
-| **C — Consistency** *(Data selalu valid sesuai aturan)* | - `database/schema.sql` (seluruh 5 tabel inti)<br>- Seluruh endpoint tulis (`POST`/`PUT`/`DELETE` di `produk`, `pembelian`, `penjualan`) | - **Domain & Check Constraint**: `stok >= 0`, `harga_beli >= 0`, `harga_jual >= 0`, `jumlah > 0`, `total >= 0`, `pembayaran >= total` mencegah nilai negatif atau pembayaran kurang.<br>- **Referential Integrity (`FOREIGN KEY`)**: `ON DELETE RESTRICT` menolak `DELETE /produk/:id` jika produk pernah masuk transaksi; `ON DELETE CASCADE` memastikan tidak ada baris detail yatim (*orphan rows*) saat header dihapus.<br>- **Uniqueness**: `UNIQUE (id_penjualan, id_produk)` dan `UNIQUE (id_pembelian, id_produk)` mencegah produk ganda dalam satu nota.<br>- **Konsistensi Nilai Turunan (3NF)**: `subtotal` dan `kembalian` tidak disimpan sebagai kolom fisik melainkan dihitung langsung dari data dasar pada query `SELECT`, sehingga bebas *update anomaly*. |
-| **I — Isolation** *(Transaksi paralel tidak saling mengganggu)* | - `POST /penjualan` (`penjualanController.js`)<br>- `POST /pembelian` (`pembelianController.js`)<br>- `DELETE /penjualan/:id` (`penjualanController.js`)<br>- `DELETE /pembelian/:id` (`pembelianController.js`) | - **Row-Level Locking (`FOR UPDATE`)**: Baris `produk` dikunci dengan `SELECT ... FROM produk WHERE id_produk = $1 FOR UPDATE` sebelum stok diubah, sehingga 2 transaksi kasir bersamaan pada produk berstok `1` tidak bisa sama-sama lolos (*mencegah overselling / lost update*).<br>- **Pencegahan Deadlock**: Daftar item diurutkan `id_produk ASC` sebelum dikunci dengan `FOR UPDATE`.<br>- **Cegah Double Delete**: Header `penjualan`/`pembelian` dikunci dengan `FOR UPDATE` sebelum dihapus agar klik ganda tidak mengembalikan/mengurangi stok dua kali.<br>- **Isolation Level PostgreSQL (`READ COMMITTED`)**: Transaksi lain tidak dapat membaca perubahan sementara yang belum di-`COMMIT` (*no dirty read*). |
-| **D — Durability** *(Data permanen setelah COMMIT)* | - Seluruh operasi tulis yang sukses (`POST`/`PUT`/`DELETE` pada `produk`, `pembelian`, `penjualan`)<br>- Mesin penyimpanan PostgreSQL (WAL) | - Aplikasi hanya merender halaman struk/sukses **setelah** `await client.query('COMMIT')` selesai tanpa error.<br>- Perubahan yang sudah di-`COMMIT` dicatat ke **WAL (*Write-Ahead Log*)** PostgreSQL di disk sehingga tetap utuh walaupun server Node.js/Express dimatikan atau restart. |
-
-### 6.2 Matriks Pemetaan Fitur terhadap Prinsip ACID
-
-| Fitur / Endpoint | File Controller / DB | A | C | I | D | Mekanisme Utama |
+| Fitur / Endpoint | Fungsi Controller | A | C | I | D | Mekanisme Utama |
 | :--- | :--- | :-: | :-: | :-: | :-: | :--- |
-| **Create / Update Produk** (`POST /produk`, `PUT /produk/:id`) | `produkController.js`, `schema.sql` | - | Ya | - | Ya | `CHECK` constraint harga/stok >= 0, simpan permanen di PostgreSQL |
-| **Delete Produk** (`DELETE /produk/:id`) | `produkController.js`, `schema.sql` | - | Ya | - | Ya | `FOREIGN KEY (ON DELETE RESTRICT)` cegah hapus produk bertransaksi |
-| **Create Pembelian / Restock** (`POST /pembelian`) | `pembelianController.js` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE`, `COMMIT`/`ROLLBACK` |
-| **Delete / Batal Pembelian** (`DELETE /pembelian/:id`) | `pembelianController.js` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE`, `CHECK (stok >= 0)`, `ON DELETE CASCADE`, `COMMIT`/`ROLLBACK` |
-| **Create Penjualan / Kasir** (`POST /penjualan`) | `penjualanController.js` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE` (urut ID), `CHECK (pembayaran >= total)`, `COMMIT`/`ROLLBACK` |
-| **Delete / Batal Penjualan** (`DELETE /penjualan/:id`) | `penjualanController.js` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE`, kembalikan stok + hapus header/detail, `COMMIT`/`ROLLBACK` |
-| **Read Riwayat & Detail** (`GET /penjualan*`, `GET /pembelian*`) | `penjualanController.js`, `pembelianController.js` | - | Ya | Ya | - | Membaca data ter-`COMMIT` (*no dirty read*) & hitung `subtotal`/`kembalian` langsung di query `SELECT` |
+| **Create / Update Produk** (`POST /produk`, `PUT /produk/:id`) | `tambahProduk`, `editProduk` | - | Ya | - | Ya | `CHECK` constraint harga/stok >= 0 |
+| **Delete Produk** (`DELETE /produk/:id`) | `hapusProduk` | - | Ya | - | Ya | `FOREIGN KEY (ON DELETE RESTRICT)` |
+| **Create Pembelian** (`POST /pembelian`) | `tambahPembelian` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE` (urut ID), `COMMIT`/`ROLLBACK` |
+| **Delete Pembelian** (`DELETE /pembelian/:id`) | `hapusPembelian` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE`, `CHECK (stok >= 0)`, `ON DELETE CASCADE`, `COMMIT`/`ROLLBACK` |
+| **Create Penjualan** (`POST /penjualan`) | `tambahPenjualan` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE` (urut ID), `CHECK (pembayaran >= total)`, `COMMIT`/`ROLLBACK` |
+| **Delete Penjualan** (`DELETE /penjualan/:id`) | `hapusPenjualan` | Ya | Ya | Ya | Ya | `BEGIN`, `FOR UPDATE`, kembalikan stok, `ON DELETE CASCADE`, `COMMIT`/`ROLLBACK` |
+| **Read Riwayat & Detail** (`GET /penjualan*`, `GET /pembelian*`) | `halaman*`, `detail*` | - | Ya | Ya | - | Membaca data ter-`COMMIT` (*no dirty read*) & hitung `subtotal`/`kembalian` di `SELECT` |
 
-> **Catatan**: Operasi tunggal pada `produk` (`INSERT`/`UPDATE`/`DELETE` satu baris) secara bawaan juga bersifat atomik di PostgreSQL (*implicit single-statement transaction*), sedangkan kolom **A** di atas ditandai **Ya** khusus pada operasi **multi-statement / multi-tabel** yang menerapkan manajemen transaksi eksplisit (`BEGIN ... COMMIT / ROLLBACK`).
-
-### 6.3 Skenario Penggunaan `BEGIN`, `SELECT ... FOR UPDATE`, `COMMIT`, dan `ROLLBACK`
-
-#### A. Transaksi Penjualan Kasir (`POST /penjualan`)
-Seluruh rangkaian penjualan berjalan secara atomik (*all-or-nothing*): jika ada 1 item yang stoknya kurang atau uang bayar kurang dari total, seluruh perubahan dibatalkan lewat `ROLLBACK`.
+### 6.2 Alur Transaksi Penjualan (`POST /penjualan`)
 
 ```mermaid
 flowchart TD
     Start(["POST /penjualan"]) --> Begin["BEGIN"]
     Begin --> InsertHeader["INSERT INTO penjualan (total=0, pembayaran)"]
-    InsertHeader --> Loop{"Proses setiap item (urut id_produk ASC)"}
+    InsertHeader --> Loop{"Proses setiap barang dipilih (urut id_produk ASC)"}
     Loop --> Lock["SELECT stok, harga_jual FROM produk WHERE id_produk=$1 FOR UPDATE"]
     Lock --> Check{"Produk ada & stok >= jumlah?"}
 
     Check -- Ya --> UpdateStok["UPDATE produk SET stok = stok - jumlah"]
     UpdateStok --> InsertDetail["INSERT INTO detail_penjualan"]
-    InsertDetail --> Next{"Masih ada item?"}
+    InsertDetail --> Next{"Masih ada barang?"}
 
     Check -- Tidak --> RB1["ROLLBACK"]
     RB1 --> Fail(["Gagal: seluruh transaksi dibatalkan"])
@@ -313,64 +300,39 @@ flowchart TD
     RB2 --> Fail
 
     CheckPay -- Ya --> Commit["COMMIT"]
-    Commit --> Ok(["Sukses: tampilkan detail struk"])
+    Commit --> Ok(["Sukses: redirect ke struk penjualan"])
 ```
-
-#### B. Transaksi Pembelian Stok (`POST /pembelian`)
-Menerapkan pola transaksi yang sama untuk barang masuk dari pemasok:
-1. `BEGIN` -> insert header `pembelian` (`total = 0`).
-2. Untuk setiap barang yang dibeli (urut `id_produk ASC`):
-   - Kunci produk (`SELECT id_produk FROM produk WHERE id_produk = $1 FOR UPDATE`).
-   - `INSERT INTO detail_pembelian (id_pembelian, id_produk, jumlah, harga_beli)`.
-   - `UPDATE produk SET stok = stok + $1, harga_beli = $2 WHERE id_produk = $3`.
-   - Jika ada baris input tidak valid (misal jumlah `<= 0`, harga negatif, produk duplikat, atau tidak ditemukan), langsung **`ROLLBACK`** penuh.
-3. Update `pembelian.total` lalu **`COMMIT`**.
-
-#### C. Hapus / Pembatalan Transaksi (`DELETE /penjualan/:id` dan `DELETE /pembelian/:id`)
-- **Hapus Penjualan**: `BEGIN` -> kunci header `penjualan` (`FOR UPDATE`) -> ambil semua `detail_penjualan` -> kunci & kembalikan stok (`UPDATE produk SET stok = stok + jumlah`) -> `DELETE FROM penjualan` (otomatis menghapus `detail_penjualan` via `ON DELETE CASCADE`) -> `COMMIT`.
-- **Hapus Pembelian**: `BEGIN` -> kunci header `pembelian` (`FOR UPDATE`) -> ambil semua `detail_pembelian` -> kunci & kurangi kembali stok (`UPDATE produk SET stok = stok - jumlah`). **Jika sebagian barang sudah terjual sehingga stok akan menjadi negatif**, constraint `CHECK (stok >= 0)` menolak query dan memicu **`ROLLBACK`** penuh agar stok tidak korup! Jika aman -> `DELETE FROM pembelian` -> `COMMIT`.
 
 ---
 
-## 7. Daftar Fitur CRUD & Routing Express.js (Khusus Kasir / Penjual)
+## 7. Daftar Routing Express.js & Controller
 
-| Modul | Method & Endpoint | Operasi CRUD / Transaksi | Prinsip ACID | View EJS / Hasil |
-| :--- | :--- | :--- | :---: | :--- |
-| **Beranda** | `GET /` | Arahkan ke halaman Kasir | - | Redirect `/penjualan/kasir` |
-| **Produk** | `GET /produk` | **Read** daftar produk & stok | I | `produk/index.ejs` |
-| | `GET /produk/tambah` | Form tambah produk | - | `produk/form.ejs` |
-| | `POST /produk` | **Create** produk baru | C, D | Redirect `/produk` |
-| | `GET /produk/:id/edit` | Form edit produk | - | `produk/form.ejs` |
-| | `PUT /produk/:id` | **Update** nama, harga beli/jual, stok | C, D | Redirect `/produk` |
-| | `DELETE /produk/:id` | **Delete** produk (ditolak FK jika pernah masuk transaksi) | C, D | Redirect `/produk` |
-| **Pembelian** | `GET /pembelian` | **Read** riwayat pembelian stok | C, I | `pembelian/index.ejs` |
-| | `GET /pembelian/tambah` | Form input pembelian multi-barang | - | `pembelian/create.ejs` |
-| | `POST /pembelian` | **Create** pembelian + tambah stok (`BEGIN`, `FOR UPDATE`, `COMMIT`/`ROLLBACK`) | **A, C, I, D** | Detail pembelian |
-| | `GET /pembelian/:id` | **Read** detail pembelian (`JOIN produk` + hitung `subtotal`) | C, I | `pembelian/detail.ejs` |
-| | `DELETE /pembelian/:id` | **Delete** pembelian & kurangi stok balik (`BEGIN`, `FOR UPDATE`, `COMMIT`/`ROLLBACK`) | **A, C, I, D** | Redirect `/pembelian` |
-| **Penjualan (Kasir)** | `GET /penjualan/kasir` | Halaman Kasir POS (keranjang, pembayaran) | - | `penjualan/kasir.ejs` |
-| | `POST /penjualan` | **Create** penjualan + kurangi stok (`BEGIN`, `FOR UPDATE`, `COMMIT`/`ROLLBACK`) | **A, C, I, D** | Detail struk |
-| | `GET /penjualan` | **Read** riwayat penjualan (hitung `kembalian` di query `SELECT`) | C, I | `penjualan/index.ejs` |
-| | `GET /penjualan/:id` | **Read** detail struk (`JOIN produk` + hitung `subtotal` & `kembalian`) | C, I | `penjualan/detail.ejs` |
-| | `DELETE /penjualan/:id` | **Delete** / batalkan penjualan & kembalikan stok (`BEGIN`, `FOR UPDATE`, `COMMIT`/`ROLLBACK`) | **A, C, I, D** | Redirect `/penjualan` |
+| Modul | Method & URL | Fungsi Controller | View EJS / Aksi |
+| :--- | :--- | :--- | :--- |
+| **Beranda** | `GET /` | *(di `server.js`)* | Redirect `/penjualan` |
+| **Produk** | `GET /produk` | `daftarProduk` | `produk/index.ejs` |
+| | `GET /produk/tambah` | `formTambah` | `produk/form.ejs` |
+| | `POST /produk` | `tambahProduk` | Redirect `/produk` |
+| | `GET /produk/:id/edit` | `formEdit` | `produk/form.ejs` |
+| | `PUT /produk/:id` | `editProduk` | Redirect `/produk` |
+| | `DELETE /produk/:id` | `hapusProduk` | Redirect `/produk` |
+| **Pembelian** | `GET /pembelian` | `halamanPembelian` | `pembelian/index.ejs` |
+| | `POST /pembelian` | `tambahPembelian` | Redirect `/pembelian/:id` atau `/pembelian` |
+| | `GET /pembelian/:id` | `detailPembelian` | `pembelian/detail.ejs` |
+| | `DELETE /pembelian/:id` | `hapusPembelian` | Redirect `/pembelian` |
+| **Penjualan** | `GET /penjualan` | `halamanKasir` | `penjualan/kasir.ejs` |
+| | `GET /penjualan/riwayat` | `riwayatPenjualan` | `penjualan/riwayat.ejs` |
+| | `POST /penjualan` | `tambahPenjualan` | Redirect `/penjualan/:id` atau `/penjualan` |
+| | `GET /penjualan/:id` | `detailPenjualan` | `penjualan/detail.ejs` |
+| | `DELETE /penjualan/:id` | `hapusPenjualan` | Redirect `/penjualan/riwayat` |
 
 ---
 
 ## 8. Skenario Demo Presentasi
 
-1. **Penjelasan Normalisasi 3NF**: Tunjukkan 5 tabel murni di `schema.sql` dan jelaskan penghapusan atribut turunan (`subtotal`, `kembalian`) dari tabel fisik yang dihitung langsung pada query `SELECT`.
-2. **Demo CRUD Produk**: Tambah, ubah, dan hapus produk, serta tunjukkan proteksi `FOREIGN KEY (ON DELETE RESTRICT)` saat menghapus produk yang sudah pernah terjual.
-3. **Demo Alur Pembelian -> Stok Bertambah**: Input transaksi pembelian 2 barang -> stok di tabel `produk` otomatis bertambah. Coba juga hapus pembelian setelah sebagian barang terjual -> `CHECK (stok >= 0)` memicu `ROLLBACK`.
-4. **Demo Penjualan (`BEGIN` -> `ROLLBACK`)**: Checkout 2 barang di mana 1 barang stoknya kurang (atau uang bayar kurang dari total) -> seluruh transaksi batal (`ROLLBACK`), stok barang pertama tidak berubah.
-5. **Demo Penjualan Sukses (`BEGIN` -> `COMMIT`)**: Checkout barang dengan stok & pembayaran cukup -> stok berkurang otomatis, struk tampil dan siap cetak.
-6. **Demo Isolation (`SELECT ... FOR UPDATE`)**: Jalankan `npm run test:acid` yang mengirim 5 request pembelian kasir bersamaan untuk barang berstok `1` -> tepat 1 transaksi berhasil (`COMMIT`), 4 gagal (`ROLLBACK`), stok akhir tepat `0`.
-
----
-
-## 9. Tahapan Implementasi
-
-1. **Setup Proyek & Koneksi DB**: Buat `package.json`, install 5 paket (`express`, `ejs`, `pg`, `dotenv`, `method-override`), buat `.env.example` dan `src/config/db.js`.
-2. **Database PostgreSQL**: Buat dan jalankan `database/schema.sql` (5 tabel murni 3NF) dan `database/seed.sql`.
-3. **Modul CRUD Produk**: Implementasi routes, controller, dan views EJS untuk `produk`.
-4. **Modul Transaksi Pembelian & Penjualan (ACID)**: Implementasi routes, controller, script keranjang `transaksi.js`, serta views EJS.
-5. **Pengujian CRUD & Simulasi ACID**: Uji manual melalui browser dan uji *concurrency* dengan `npm run test:acid`.
+1. **Penjelasan Normalisasi 3NF**: Tunjukkan 5 tabel murni di `database/schema.sql` dan ERD Notasi Chen di `database/erd-chen.png`, lalu jelaskan kenapa `subtotal` dan `kembalian` dihitung di `SELECT`.
+2. **Demo CRUD Produk**: Tambah, ubah, dan hapus produk, serta tunjukkan error `FOREIGN KEY (ON DELETE RESTRICT)` saat menghapus produk yang sudah masuk transaksi.
+3. **Demo Pembelian (Restock)**: Tambah pembelian barang -> stok otomatis naik; coba hapus pembelian setelah sebagian stok terjual -> `CHECK (stok >= 0)` memicu `ROLLBACK`.
+4. **Demo Penjualan Gagal (`BEGIN` -> `ROLLBACK`)**: Input 2 barang di mana barang ke-2 stoknya kurang (atau uang bayar kurang) -> seluruh transaksi batal (`ROLLBACK`), stok barang pertama tidak berubah.
+5. **Demo Penjualan Sukses (`BEGIN` -> `COMMIT`)**: Input pembelian valid -> stok berkurang dan halaman struk siap cetak tampil.
+6. **Demo Isolation (`SELECT ... FOR UPDATE`)**: Jalankan `npm run test:acid` yang mengirim 5 request paralel berebut produk stok `1` -> tepat 1 `COMMIT`, 4 `ROLLBACK`, stok akhir `0`.

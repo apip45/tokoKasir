@@ -1,160 +1,26 @@
 const pool = require('../config/db');
 
-// Tampilkan halaman Kasir / Penjualan (GET /penjualan/kasir)
-async function kasir(req, res, next) {
+// GET /penjualan - Menampilkan halaman Kasir (daftar produk & keranjang)
+async function halamanKasir(req, res) {
   try {
-    const cari = (req.query.q || '').trim();
-    let hasil;
-
-    if (cari !== '') {
-      hasil = await pool.query(
-        'SELECT * FROM produk WHERE nama_produk ILIKE $1 ORDER BY nama_produk ASC',
-        ['%' + cari + '%']
-      );
-    } else {
-      hasil = await pool.query('SELECT * FROM produk ORDER BY nama_produk ASC');
-    }
+    const produk = await pool.query('SELECT * FROM produk ORDER BY nama_produk ASC');
 
     res.render('penjualan/kasir', {
-      title: 'Kasir (Penjualan)',
-      produkList: hasil.rows,
-      q: cari,
+      produkList: produk.rows,
+      success: req.query.success || '',
+      error: req.query.error || '',
     });
   } catch (err) {
-    next(err);
+    console.error(err);
+    res.status(500).send('Terjadi kesalahan: ' + err.message);
   }
 }
 
-// Proses checkout kasir menggunakan transaksi ACID (BEGIN - COMMIT / ROLLBACK)
-async function create(req, res) {
-  // Ambil daftar barang keranjang dari form
-  let items = [];
-  try {
-    items = JSON.parse(req.body.items || '[]');
-  } catch (e) {
-    items = [];
-  }
-
-  const pembayaran = Number(req.body.pembayaran);
-
-  if (items.length === 0) {
-    return res.redirect(
-      '/penjualan/kasir?error=' + encodeURIComponent('Keranjang belanja masih kosong.')
-    );
-  }
-
-  if (Number.isNaN(pembayaran) || pembayaran < 0) {
-    return res.redirect(
-      '/penjualan/kasir?error=' + encodeURIComponent('Nominal pembayaran tidak valid.')
-    );
-  }
-
-  // Urutkan berdasarkan id_produk agar penguncian FOR UPDATE konsisten (cegah deadlock)
-  items.sort(function (a, b) {
-    return Number(a.id_produk) - Number(b.id_produk);
-  });
-
-  const client = await pool.connect();
-
-  try {
-    // 1. Mulai transaksi
-    await client.query('BEGIN');
-
-    // 2. Simpan header penjualan dengan total awal 0
-    const hasilHeader = await client.query(
-      'INSERT INTO penjualan (total, pembayaran) VALUES (0, $1) RETURNING id_penjualan',
-      [pembayaran]
-    );
-    const idPenjualan = hasilHeader.rows[0].id_penjualan;
-
-    let totalBelanja = 0;
-
-    // 3. Proses setiap barang di keranjang
-    for (let i = 0; i < items.length; i++) {
-      const idProduk = Number(items[i].id_produk);
-      const jumlah = Number(items[i].jumlah);
-
-      if (!idProduk || jumlah <= 0) {
-        throw new Error('Jumlah barang harus lebih dari 0.');
-      }
-
-      // Kunci baris produk agar tidak bentrok dengan transaksi lain (Isolation)
-      const hasilProduk = await client.query(
-        'SELECT id_produk, nama_produk, harga_jual, stok FROM produk WHERE id_produk = $1 FOR UPDATE',
-        [idProduk]
-      );
-
-      if (hasilProduk.rows.length === 0) {
-        throw new Error('Produk tidak ditemukan.');
-      }
-
-      const produk = hasilProduk.rows[0];
-
-      // Cek apakah stok cukup
-      if (produk.stok < jumlah) {
-        throw new Error(
-          'Stok "' + produk.nama_produk + '" tidak cukup (sisa: ' + produk.stok + ', diminta: ' + jumlah + ').'
-        );
-      }
-
-      // Kurangi stok produk
-      await client.query('UPDATE produk SET stok = stok - $1 WHERE id_produk = $2', [
-        jumlah,
-        idProduk,
-      ]);
-
-      // Simpan detail penjualan (tanpa kolom subtotal agar memenuhi 3NF)
-      const hargaJual = Number(produk.harga_jual);
-      await client.query(
-        'INSERT INTO detail_penjualan (id_penjualan, id_produk, jumlah, harga) VALUES ($1, $2, $3, $4)',
-        [idPenjualan, idProduk, jumlah, hargaJual]
-      );
-
-      totalBelanja = totalBelanja + hargaJual * jumlah;
-    }
-
-    // 4. Update total penjualan (PostgreSQL juga mengecek CHECK pembayaran >= total)
-    await client.query('UPDATE penjualan SET total = $1 WHERE id_penjualan = $2', [
-      totalBelanja,
-      idPenjualan,
-    ]);
-
-    // 5. Sahkan seluruh perubahan secara permanen (Durability)
-    await client.query('COMMIT');
-
-    res.redirect(
-      '/penjualan/' +
-        idPenjualan +
-        '?success=' +
-        encodeURIComponent('Transaksi penjualan berhasil disimpan.')
-    );
-  } catch (err) {
-    // Jika ada error (stok kurang, uang kurang, dll), batalkan semua perubahan (Atomicity)
-    await client.query('ROLLBACK');
-
-    let pesan = err.message;
-    if (err.code === '23505') {
-      pesan = 'Produk yang sama tidak boleh duplikat dalam satu nota.';
-    } else if (err.code === '23514' && err.constraint === 'chk_pembayaran_cukup') {
-      pesan = 'Uang pembayaran kurang dari total belanja.';
-    } else if (err.code === '23514') {
-      pesan = 'Data transaksi melanggar aturan batas nilai (CHECK constraint).';
-    }
-
-    res.redirect(
-      '/penjualan/kasir?error=' + encodeURIComponent('Transaksi dibatalkan (ROLLBACK): ' + pesan)
-    );
-  } finally {
-    // Selalu kembalikan koneksi ke pool
-    client.release();
-  }
-}
-
-// Tampilkan riwayat penjualan (GET /penjualan)
-async function index(req, res, next) {
+// GET /penjualan/riwayat - Menampilkan halaman khusus riwayat penjualan
+async function riwayatPenjualan(req, res) {
   try {
     // Kembalian dihitung di query SELECT agar tabel penjualan tetap 3NF
-    const hasil = await pool.query(`
+    const riwayat = await pool.query(`
       SELECT
         p.id_penjualan,
         p.tanggal,
@@ -168,17 +34,145 @@ async function index(req, res, next) {
       ORDER BY p.id_penjualan DESC
     `);
 
-    res.render('penjualan/index', {
-      title: 'Riwayat Penjualan',
-      penjualanList: hasil.rows,
+    res.render('penjualan/riwayat', {
+      penjualanList: riwayat.rows,
+      success: req.query.success || '',
+      error: req.query.error || '',
     });
   } catch (err) {
-    next(err);
+    console.error(err);
+    res.status(500).send('Terjadi kesalahan: ' + err.message);
   }
 }
 
-// Tampilkan detail & struk penjualan (GET /penjualan/:id)
-async function detail(req, res, next) {
+// POST /penjualan - Memproses transaksi kasir menggunakan ACID (BEGIN - COMMIT / ROLLBACK)
+async function tambahPenjualan(req, res) {
+  // Ambil input dari baris-baris form HTML (bisa berupa 1 nilai string atau array)
+  const daftarId = Array.isArray(req.body.id_produk) ? req.body.id_produk : [req.body.id_produk];
+  const daftarJumlah = Array.isArray(req.body.jumlah) ? req.body.jumlah : [req.body.jumlah];
+  const pembayaran = Number(req.body.pembayaran);
+
+  // Kumpulkan hanya baris yang produknya dipilih
+  const items = [];
+  for (let i = 0; i < daftarId.length; i++) {
+    if (daftarId[i] && daftarId[i] !== '') {
+      items.push({
+        id_produk: Number(daftarId[i]),
+        jumlah: Number(daftarJumlah[i]),
+      });
+    }
+  }
+
+  if (items.length === 0) {
+    return res.redirect('/penjualan?error=' + encodeURIComponent('Pilih minimal 1 produk yang dijual.'));
+  }
+
+  if (Number.isNaN(pembayaran) || pembayaran < 0) {
+    return res.redirect('/penjualan?error=' + encodeURIComponent('Nominal pembayaran tidak valid.'));
+  }
+
+  // Urutkan berdasarkan id_produk ASC agar penguncian FOR UPDATE konsisten (cegah deadlock)
+  items.sort(function (a, b) {
+    return a.id_produk - b.id_produk;
+  });
+
+  const client = await pool.connect();
+
+  try {
+    // 1. Mulai transaksi
+    await client.query('BEGIN');
+
+    // 2. Buat header penjualan awal (total sementara 0 untuk mendapatkan id_penjualan)
+    const hasilHeader = await client.query(
+      'INSERT INTO penjualan (total, pembayaran) VALUES (0, $1) RETURNING id_penjualan',
+      [pembayaran]
+    );
+    const idPenjualan = hasilHeader.rows[0].id_penjualan;
+
+    let totalBelanja = 0;
+
+    // 3. Proses setiap barang yang dijual
+    for (let i = 0; i < items.length; i++) {
+      const idProduk = items[i].id_produk;
+      const jumlah = items[i].jumlah;
+
+      if (!idProduk || jumlah <= 0) {
+        throw new Error('Jumlah barang harus lebih dari 0.');
+      }
+
+      // Kunci baris produk agar tidak bentrok dengan transaksi paralel (Isolation)
+      const hasilProduk = await client.query(
+        'SELECT id_produk, nama_produk, harga_jual, stok FROM produk WHERE id_produk = $1 FOR UPDATE',
+        [idProduk]
+      );
+
+      if (hasilProduk.rows.length === 0) {
+        throw new Error('Produk tidak ditemukan.');
+      }
+
+      const produk = hasilProduk.rows[0];
+
+      // Cek kecukupan stok
+      if (produk.stok < jumlah) {
+        throw new Error(
+          'Stok "' + produk.nama_produk + '" tidak cukup (sisa: ' + produk.stok + ', diminta: ' + jumlah + ').'
+        );
+      }
+
+      // Kurangi stok produk
+      await client.query('UPDATE produk SET stok = stok - $1 WHERE id_produk = $2', [
+        jumlah,
+        idProduk,
+      ]);
+
+      // Simpan detail penjualan dengan harga historis saat ini (tanpa subtotal -> 3NF)
+      const hargaJual = Number(produk.harga_jual);
+      await client.query(
+        'INSERT INTO detail_penjualan (id_penjualan, id_produk, jumlah, harga) VALUES ($1, $2, $3, $4)',
+        [idPenjualan, idProduk, jumlah, hargaJual]
+      );
+
+      totalBelanja = totalBelanja + hargaJual * jumlah;
+    }
+
+    // 4. Update total penjualan (PostgreSQL mengecek CHECK pembayaran >= total)
+    await client.query('UPDATE penjualan SET total = $1 WHERE id_penjualan = $2', [
+      totalBelanja,
+      idPenjualan,
+    ]);
+
+    // 5. Simpan seluruh perubahan secara permanen (Durability)
+    await client.query('COMMIT');
+
+    res.redirect(
+      '/penjualan/' +
+        idPenjualan +
+        '?success=' +
+        encodeURIComponent('Transaksi penjualan berhasil disimpan.')
+    );
+  } catch (err) {
+    // Jika terjadi error (stok kurang, uang kurang, dll), batalkan semua perubahan (Atomicity)
+    await client.query('ROLLBACK');
+
+    let pesan = err.message;
+    if (err.code === '23505') {
+      pesan = 'Produk yang sama tidak boleh dipilih dua kali dalam satu nota.';
+    } else if (err.code === '23514' && err.constraint === 'chk_pembayaran_cukup') {
+      pesan = 'Uang pembayaran kurang dari total belanja.';
+    } else if (err.code === '23514') {
+      pesan = 'Data transaksi melanggar aturan batas nilai (CHECK constraint).';
+    }
+
+    res.redirect(
+      '/penjualan?error=' + encodeURIComponent('Transaksi dibatalkan (ROLLBACK): ' + pesan)
+    );
+  } finally {
+    client.release();
+  }
+}
+
+// GET /penjualan/:id - Menampilkan detail / struk penjualan
+async function detailPenjualan(req, res) {
   try {
     const id = Number(req.params.id);
     const header = await pool.query(
@@ -187,7 +181,9 @@ async function detail(req, res, next) {
     );
 
     if (header.rows.length === 0) {
-      return res.redirect('/penjualan?error=' + encodeURIComponent('Penjualan tidak ditemukan.'));
+      return res.redirect(
+        '/penjualan/riwayat?error=' + encodeURIComponent('Penjualan tidak ditemukan.')
+      );
     }
 
     // Subtotal dihitung langsung di query SELECT (3NF)
@@ -207,17 +203,19 @@ async function detail(req, res, next) {
     );
 
     res.render('penjualan/detail', {
-      title: 'Struk Penjualan #' + id,
       penjualan: header.rows[0],
       items: items.rows,
+      success: req.query.success || '',
+      error: req.query.error || '',
     });
   } catch (err) {
-    next(err);
+    console.error(err);
+    res.status(500).send('Terjadi kesalahan: ' + err.message);
   }
 }
 
-// Batalkan / hapus penjualan dan kembalikan stok (DELETE /penjualan/:id)
-async function remove(req, res) {
+// DELETE /penjualan/:id - Menghapus penjualan & mengembalikan stok secara atomik
+async function hapusPenjualan(req, res) {
   const id = Number(req.params.id);
   const client = await pool.connect();
 
@@ -250,19 +248,19 @@ async function remove(req, res) {
       ]);
     }
 
-    // Hapus penjualan (detail_penjualan otomatis ikut terhapus via ON DELETE CASCADE)
+    // Hapus penjualan (detail_penjualan otomatis terhapus via ON DELETE CASCADE)
     await client.query('DELETE FROM penjualan WHERE id_penjualan = $1', [id]);
 
     await client.query('COMMIT');
 
     res.redirect(
-      '/penjualan?success=' +
+      '/penjualan/riwayat?success=' +
         encodeURIComponent('Penjualan berhasil dihapus dan stok dikembalikan.')
     );
   } catch (err) {
     await client.query('ROLLBACK');
     res.redirect(
-      '/penjualan?error=' + encodeURIComponent('Gagal menghapus (ROLLBACK): ' + err.message)
+      '/penjualan/riwayat?error=' + encodeURIComponent('Gagal menghapus (ROLLBACK): ' + err.message)
     );
   } finally {
     client.release();
@@ -270,9 +268,9 @@ async function remove(req, res) {
 }
 
 module.exports = {
-  kasir,
-  create,
-  index,
-  detail,
-  remove,
+  halamanKasir,
+  riwayatPenjualan,
+  tambahPenjualan,
+  detailPenjualan,
+  hapusPenjualan,
 };
