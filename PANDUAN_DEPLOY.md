@@ -216,18 +216,40 @@ Uji koneksi dari Node.js ke PostgreSQL:
 npm run db:test
 ```
 
-Buat 5 tabel + constraint + index dari `database/schema.sql`:
+Buat 5 tabel + constraint + index dari `database/schema.sql` (pilih **Cara A** atau **Cara B**):
 
-- **Jika ingin database KOSONG (siap pakai produksi):**
+#### Cara A — Menggunakan npm script
+
+- **Database KOSONG (siap pakai produksi):**
   ```bash
   npm run db:schema
   ```
-- **Jika ingin sekaligus diisi data contoh produk & transaksi (untuk demo/presentasi):**
+- **Database + data contoh produk & transaksi (untuk demo/presentasi):**
   ```bash
   npm run db:setup
   ```
 
-> **PERINGATAN PENTING:** Script `npm run db:schema` dan `npm run db:setup` menjalankan `DROP TABLE IF EXISTS ... CASCADE`. **Hanya jalankan sekali saat instalasi awal** — jangan pernah dijalankan lagi jika database sudah berisi data transaksi asli!
+#### Cara B — Manual langsung menggunakan `psql`
+
+Pastikan berada di folder `/var/www/kasir-toko`, lalu jalankan perintah berikut (masukkan password `kasir_user` saat diminta):
+
+1. **Jalankan `schema.sql` (wajib, membuat 5 tabel, constraint, & index):**
+   ```bash
+   psql -h 127.0.0.1 -U kasir_user -d kasir_toko -v ON_ERROR_STOP=1 -f database/schema.sql
+   ```
+2. **Jalankan `seed.sql` *(opsional, untuk mengisi 8 produk & contoh transaksi)*:**
+   ```bash
+   psql -h 127.0.0.1 -U kasir_user -d kasir_toko -v ON_ERROR_STOP=1 -f database/seed.sql
+   ```
+3. **Verifikasi tabel & data lewat `psql`:**
+   ```bash
+   psql -h 127.0.0.1 -U kasir_user -d kasir_toko -c "\dt"
+   psql -h 127.0.0.1 -U kasir_user -d kasir_toko -c "SELECT id_produk, nama_produk, stok FROM produk ORDER BY id_produk;"
+   ```
+
+> **Catatan:** Gunakan `-U kasir_user` (bukan `sudo -u postgres`) saat menjalankan `psql -f` agar seluruh tabel dan sequence otomatis dimiliki oleh `kasir_user` sehingga aplikasi Node.js tidak terkena error `permission denied`.
+
+> **PERINGATAN PENTING:** File `database/schema.sql` (baik lewat `npm run db:schema`, `npm run db:setup`, maupun `psql -f database/schema.sql`) menjalankan `DROP TABLE IF EXISTS ... CASCADE`. **Hanya jalankan sekali saat instalasi awal** — jangan pernah dijalankan lagi jika database sudah berisi data transaksi asli!
 
 ---
 
