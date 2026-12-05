@@ -4,6 +4,7 @@ Dokumen ini adalah **panduan belajar & persiapan tanya-jawab presentasi** mata k
 - Semua fungsi controller hanya memakai parameter **`(req, res)`** (tanpa `next` / `next(err)`).
 - Tanpa middleware `res.locals` global — data `success` dan `error` dikirim langsung oleh tiap controller saat memanggil `res.render(...)`.
 - Tanpa `JSON.parse` — input multi-barang dari keranjang kasir dan form restock dibaca langsung sebagai array dari field HTML biasa (`name="id_produk"`, `name="jumlah"`, `name="harga_beli"`).
+- Tanpa query `JOIN`, `GROUP BY`, maupun SQL `VIEW` — setiap tabel di-`SELECT` terpisah, lalu pencocokan `nama_produk` serta perhitungan `jumlah_item`, `subtotal`, dan `kembalian` dilakukan secara manual dengan perulangan `for` di JavaScript.
 
 ---
 
@@ -100,12 +101,12 @@ VALUES ($1, $2, $3, $4);
 ```
 
 ### Penjelasan SQL & Logic
-1. Ambil input dari `req.body` dan konversi harga/stok ke `Number`.
+1. Ambil input dari `req.body` dan konversi harga/stok ke `Number` (jika `stok` kosong, default `0`).
 2. **`if (namaProduk === '')`**: Langsung redirect `/produk?error=...` jika nama kosong.
 3. Jalankan `INSERT` -> redirect `/produk?success=...`.
 4. **`catch (err)`**:
    - **`if (err.code === '23514')`**: Pelanggaran `CHECK (>= 0)` (harga/stok negatif) -> redirect dengan pesan error ramah.
-   - Error lainnya -> redirect `/produk?error=...`.
+   - Error lainnya -> log `console.error(err)` lalu redirect `/produk?error=...`.
 
 ### Keterkaitan ACID
 - **Consistency (C)**: Constraint `CHECK >= 0` dan `NOT NULL` menjaga validitas data.
@@ -126,6 +127,7 @@ WHERE id_produk = $1;
 1. Ambil `id` dari `req.params.id` dan cari produknya.
 2. **`if (hasil.rows.length === 0)`**: Jika tidak ditemukan, redirect `/produk?error=Produk tidak ditemukan.`
 3. Jika ditemukan, render `produk/form.ejs` dengan `mode: 'edit'` dan `produk: hasil.rows[0]`.
+4. **`catch (err)`**: Log di console dan kirim status `500`.
 
 ---
 
@@ -140,9 +142,11 @@ WHERE id_produk = $5;
 ```
 
 ### Penjelasan SQL & Logic
-1. **`if (namaProduk === '')`**: Tolak jika nama kosong.
+1. **`if (namaProduk === '')`**: Tolak jika nama kosong dan redirect `/produk?error=...`.
 2. Jalankan `UPDATE` -> redirect `/produk?success=...`.
-3. **`catch (err)`**: Jika `err.code === '23514'`, tolak nilai negatif dan redirect dengan pesan error.
+3. **`catch (err)`**:
+   - **`if (err.code === '23514')`**: Tolak nilai negatif (`CHECK >= 0`) dan redirect `/produk?error=...` dengan pesan error ramah.
+   - Error lainnya -> log `console.error(err)` lalu redirect `/produk?error=...`.
 
 ### Keterkaitan ACID & 3NF
 - **Consistency (C) & Durability (D)**.
@@ -160,9 +164,10 @@ WHERE id_produk = $1;
 ```
 
 ### Penjelasan SQL & Logic
-1. Jalankan `DELETE FROM produk WHERE id_produk = $1`.
+1. Jalankan `DELETE FROM produk WHERE id_produk = $1` -> jika berhasil, redirect `/produk?success=...`.
 2. **`catch (err)`**:
    - **`if (err.code === '23001' || err.code === '23503')`**: PostgreSQL menolak penghapusan karena produk sudah tercatat di `detail_pembelian` / `detail_penjualan` (`FOREIGN KEY ON DELETE RESTRICT`). Redirect dengan pesan *"Produk tidak bisa dihapus karena sudah pernah masuk transaksi."*
+   - Error lainnya -> log `console.error(err)` lalu redirect `/produk?error=...`.
 
 ### Keterkaitan ACID
 - **Consistency (C — Referential Integrity)**: Histori transaksi tidak pernah kehilangan referensi produknya.
@@ -179,27 +184,21 @@ Menangani pembelian stok barang masuk (`pembelian`, `detail_pembelian`, dan `pro
 **Tujuan**: Menampilkan halaman pembelian yang berisi form restock dinamis (`+ Tambah Baris`) sekaligus tabel riwayat pembelian.
 
 ### Blok Kode SQL
-Query 1 — Daftar produk untuk dropdown `<select>`:
 ```sql
-SELECT * FROM produk
-ORDER BY nama_produk ASC;
-```
-Query 2 — Riwayat pembelian + jumlah jenis item:
-```sql
-SELECT
-  p.id_pembelian,
-  p.tanggal,
-  p.total,
-  COUNT(dp.id_detail_pembelian)::int AS jumlah_item
-FROM pembelian p
-LEFT JOIN detail_pembelian dp ON dp.id_pembelian = p.id_pembelian
-GROUP BY p.id_pembelian
-ORDER BY p.id_pembelian DESC;
+-- Query 1: Daftar produk untuk dropdown <select>
+SELECT * FROM produk ORDER BY nama_produk ASC;
+
+-- Query 2: Daftar header pembelian terbaru
+SELECT * FROM pembelian ORDER BY id_pembelian DESC;
+
+-- Query 3: Ambil id_pembelian dari detail_pembelian untuk hitung jumlah item
+SELECT id_pembelian FROM detail_pembelian;
 ```
 
 ### Penjelasan SQL & Logic
-- `LEFT JOIN` + `COUNT(...)::int` + `GROUP BY p.id_pembelian` menghitung berapa baris barang yang dibeli pada tiap transaksi pembelian, diurutkan dari terbaru (`DESC`).
+- Tanpa `JOIN` dan tanpa `GROUP BY`: setiap tabel diambil dengan `SELECT` sederhana, lalu jumlah item per pembelian dihitung manual dengan nested loop `for` di JavaScript (`riwayat.rows[i].jumlah_item = jumlahItem`).
 - Render `pembelian/index.ejs` sambil meneruskan `produkList`, `pembelianList`, `success`, dan `error`.
+- **`catch (err)`**: Log di console dan kirim status `500`.
 
 ---
 
@@ -227,8 +226,8 @@ ROLLBACK; -- Jika ada error di langkah mana pun
 
 ### Alur Logic & Pengkondisian
 1. **Baca input form HTML biasa**:
-   - Karena form memiliki 3 baris `<select name="id_produk">`, `<input name="jumlah">`, dan `<input name="harga_beli">`, Express mengirimnya sebagai array (atau string jika hanya 1 baris).
-   - `Array.isArray(...)` memastikan ketiganya selalu diolah sebagai array.
+   - Form pembelian bersifat dinamis (`+ Tambah Baris`, dimulai dari 1 baris dan bisa ditambah/dihapus). Jika hanya 1 baris yang dikirim, Express mengisi `req.body.id_produk`, `req.body.jumlah`, dan `req.body.harga_beli` sebagai **1 nilai string**; jika lebih dari 1 baris, Express mengirimnya sebagai **array**.
+   - `Array.isArray(...)` menormalkan ketiganya agar selalu diolah sebagai array.
 2. **Saring baris yang diisi**: Loop `for` hanya memasukkan baris yang `daftarId[i]`-nya tidak kosong ke array `items`.
 3. **`if (items.length === 0)`**: Jika tidak ada produk dipilih, langsung redirect `/pembelian?error=...`.
 4. **Urutkan `items.sort(...)` berdasarkan `id_produk ASC`**: Mencegah **deadlock** saat penguncian `FOR UPDATE`.
@@ -238,7 +237,7 @@ ROLLBACK; -- Jika ada error di langkah mana pun
      - **`if (!idProduk || jumlah <= 0)`**: Lempar error -> `ROLLBACK`.
      - Kunci baris produk dengan `SELECT ... FOR UPDATE`.
      - **`if (cekProduk.rows.length === 0)`**: Produk tidak ada -> lempar error -> `ROLLBACK`.
-     - **Pengisian otomatis `hargaBeli`**: Jika kolom `harga_beli` di form dikosongkan, otomatis pakai `cekProduk.rows[0].harga_beli` dari database; jika diisi, cek **`if (Number.isNaN(hargaBeli) || hargaBeli < 0)`** -> lempar error.
+     - **Pengisian otomatis `hargaBeli`**: Jika kolom `harga_beli` di form `undefined` atau dikosongkan (`''`), otomatis pakai `cekProduk.rows[0].harga_beli` dari database; jika diisi, pakai nilai dari form. Setelah itu divalidasi dengan **`if (Number.isNaN(hargaBeli) || hargaBeli < 0)`** -> lempar error jika tidak valid.
      - Insert `detail_pembelian`, update `produk` (`stok = stok + $1, harga_beli = $2`), dan akumulasi `totalPembelian`.
    - Update `pembelian.total` lalu **`COMMIT`** -> redirect `/pembelian/:id?success=...`.
 6. **`catch (err)`**:
@@ -265,23 +264,20 @@ ROLLBACK; -- Jika ada error di langkah mana pun
 -- Query 1: Header pembelian
 SELECT * FROM pembelian WHERE id_pembelian = $1;
 
--- Query 2: Detail item + nama produk + hitung subtotal (3NF)
-SELECT
-  db.id_detail_pembelian,
-  db.id_produk,
-  p.nama_produk,
-  db.jumlah,
-  db.harga_beli,
-  (db.jumlah * db.harga_beli) AS subtotal
-FROM detail_pembelian db
-JOIN produk p ON p.id_produk = db.id_produk
-WHERE db.id_pembelian = $1
-ORDER BY db.id_detail_pembelian ASC;
+-- Query 2: Baris detail pembelian
+SELECT * FROM detail_pembelian
+WHERE id_pembelian = $1
+ORDER BY id_detail_pembelian ASC;
+
+-- Query 3: Daftar nama produk untuk dipasangkan secara manual (tanpa JOIN)
+SELECT id_produk, nama_produk FROM produk;
 ```
 
 ### Penjelasan Logic & 3NF
 - Jika `header.rows.length === 0`, redirect `/pembelian?error=...`.
-- `subtotal` dihitung langsung di Query 2 (`db.jumlah * db.harga_beli`), menjaga tabel `detail_pembelian` tetap 3NF.
+- Perulangan `for` mencocokkan `id_produk` antara `items.rows` dan `semuaProduk.rows` (dengan nilai awal `namaProduk = '-'` dan `break` begitu cocok) untuk menempelkan `nama_produk`, lalu menghitung `subtotal = Number(jumlah) * Number(harga_beli)` secara manual di JavaScript (tabel `detail_pembelian` tetap 3NF tanpa kolom fisik `subtotal`).
+- Render `pembelian/detail.ejs` dengan `pembelian`, `items`, `success`, dan `error`.
+- **`catch (err)`**: Log di console dan kirim status `500`.
 
 ---
 
@@ -304,9 +300,10 @@ COMMIT; -- atau ROLLBACK jika gagal
 
 ### Alur Logic & Pengkondisian
 1. Kunci header pembelian (`FOR UPDATE`); jika `header.rows.length === 0`, lempar error (mencegah *double delete*).
-2. Loop setiap item: kunci `produk` (`FOR UPDATE`) lalu kurangi stoknya (`stok = stok - $1`).
-3. Jika sebagian barang **sudah terlanjur terjual**, pengurangan stok menghasilkan angka negatif -> PostgreSQL menolak lewat `CHECK (stok >= 0)` (`err.code === '23514'`) -> masuk `catch` -> **`ROLLBACK` penuh** (stok item lain yang sempat dikurangi ikut kembali utuh!).
-4. Jika aman, `DELETE FROM pembelian` (`ON DELETE CASCADE` membersihkan `detail_pembelian`) lalu **`COMMIT`**.
+2. Ambil `detail_pembelian` urut `ORDER BY id_produk ASC` agar urutan penguncian `produk` konsisten (mencegah deadlock), lalu loop setiap item: kunci `produk` (`FOR UPDATE`) dan kurangi stoknya (`stok = stok - $1`).
+3. Jika sebagian barang **sudah terlanjur terjual**, pengurangan stok menghasilkan angka negatif -> PostgreSQL menolak lewat `CHECK (stok >= 0)` (`err.code === '23514'`) -> masuk `catch` -> **`ROLLBACK` penuh** (stok item lain yang sempat dikurangi ikut kembali utuh!) lalu redirect `/pembelian?error=...`.
+4. Jika aman, `DELETE FROM pembelian` (`ON DELETE CASCADE` membersihkan `detail_pembelian`), jalankan **`COMMIT`**, lalu redirect `/pembelian?success=...`.
+5. **`finally`**: `client.release()`.
 
 ---
 
@@ -327,6 +324,7 @@ ORDER BY nama_produk ASC;
 
 ### Penjelasan SQL & Logic
 - Mengambil daftar produk urut abjad untuk panel kiri Kasir, lalu merender `penjualan/kasir.ejs` dengan `produkList`, `success`, dan `error`.
+- **`catch (err)`**: Log di console dan kirim status `500`.
 
 ---
 
@@ -335,22 +333,17 @@ ORDER BY nama_produk ASC;
 
 ### Blok Kode SQL
 ```sql
-SELECT
-  p.id_penjualan,
-  p.tanggal,
-  p.total,
-  p.pembayaran,
-  (p.pembayaran - p.total) AS kembalian,
-  COUNT(dp.id_detail)::int AS jumlah_item
-FROM penjualan p
-LEFT JOIN detail_penjualan dp ON dp.id_penjualan = p.id_penjualan
-GROUP BY p.id_penjualan
-ORDER BY p.id_penjualan DESC;
+-- Query 1: Daftar header penjualan terbaru
+SELECT * FROM penjualan ORDER BY id_penjualan DESC;
+
+-- Query 2: Ambil id_penjualan dari detail_penjualan untuk hitung jumlah item
+SELECT id_penjualan FROM detail_penjualan;
 ```
 
 ### Penjelasan SQL & Logic
-- `(p.pembayaran - p.total) AS kembalian` dihitung langsung di query `SELECT` agar tabel `penjualan` bebas ketergantungan transitif (3NF).
+- Tanpa `JOIN` dan tanpa `GROUP BY`: nested loop `for` menghitung `jumlah_item` setiap penjualan secara manual, dan `kembalian` dihitung dari `Number(pembayaran) - Number(total)` di JavaScript agar tabel `penjualan` tetap bebas ketergantungan transitif (3NF).
 - Render `penjualan/riwayat.ejs` dengan `penjualanList`, `success`, dan `error`.
+- **`catch (err)`**: Log di console dan kirim status `500`.
 
 ---
 
@@ -377,7 +370,7 @@ ROLLBACK; -- Jika stok kurang, uang kurang, produk duplikat, atau error lain
 ```
 
 ### Alur Logic & Pengkondisian
-1. **Baca input form HTML biasa**: Ambil array `id_produk`, `jumlah`, serta `pembayaran` dari `req.body`. Kumpulkan hanya baris yang produknya dipilih ke array `items`.
+1. **Baca input form HTML biasa**: Ambil `req.body.id_produk` dan `req.body.jumlah` lalu normalkan dengan `Array.isArray(...)` (karena 1 item dari keranjang dikirim sebagai string, sedangkan lebih dari 1 item sebagai array), serta konversi `req.body.pembayaran` ke `Number`. Kumpulkan hanya baris yang produknya dipilih ke array `items`.
 2. **Validasi awal (sebelum `BEGIN`)**:
    - **`if (items.length === 0)`**: Tolak jika belum ada produk dipilih.
    - **`if (Number.isNaN(pembayaran) || pembayaran < 0)`**: Tolak jika uang bayar tidak valid.
@@ -416,28 +409,23 @@ ROLLBACK; -- Jika stok kurang, uang kurang, produk duplikat, atau error lain
 
 ### Blok Kode SQL
 ```sql
--- Query 1: Header penjualan + hitung kembalian (3NF)
-SELECT id_penjualan, tanggal, total, pembayaran, (pembayaran - total) AS kembalian
-FROM penjualan
-WHERE id_penjualan = $1;
+-- Query 1: Header penjualan
+SELECT * FROM penjualan WHERE id_penjualan = $1;
 
--- Query 2: Detail item + nama produk + hitung subtotal (3NF)
-SELECT
-  dp.id_detail,
-  dp.id_produk,
-  p.nama_produk,
-  dp.jumlah,
-  dp.harga,
-  (dp.jumlah * dp.harga) AS subtotal
-FROM detail_penjualan dp
-JOIN produk p ON p.id_produk = dp.id_produk
-WHERE dp.id_penjualan = $1
-ORDER BY dp.id_detail ASC;
+-- Query 2: Baris detail penjualan
+SELECT * FROM detail_penjualan
+WHERE id_penjualan = $1
+ORDER BY id_detail ASC;
+
+-- Query 3: Daftar nama produk untuk dipasangkan secara manual (tanpa JOIN)
+SELECT id_produk, nama_produk FROM produk;
 ```
 
 ### Penjelasan Logic & 3NF
-- Jika `header.rows.length === 0`, redirect `/penjualan?error=...`.
-- Baik `kembalian` maupun `subtotal` dihitung *on-the-fly* saat `SELECT`.
+- Jika `header.rows.length === 0`, redirect `/penjualan/riwayat?error=...`.
+- `kembalian` dihitung manual (`Number(pembayaran) - Number(total)`), lalu perulangan `for` mencocokkan `nama_produk` (nilai awal `'-'`, berhenti dengan `break` saat cocok) dan menghitung `subtotal = Number(jumlah) * Number(harga)` di JavaScript agar kedua tabel tetap murni 3NF tanpa `JOIN`.
+- Render `penjualan/detail.ejs` dengan `penjualan: header.rows[0]`, `items: items.rows`, `success`, dan `error`.
+- **`catch (err)`**: Log di console dan kirim status `500`.
 
 ---
 
@@ -460,8 +448,10 @@ COMMIT; -- atau ROLLBACK jika gagal
 
 ### Alur Logic & Pengkondisian
 1. Kunci header penjualan (`FOR UPDATE`); jika sudah terhapus (`header.rows.length === 0`), lempar error -> `ROLLBACK` (cegah stok kembali ganda).
-2. Loop semua item (urut `id_produk ASC`), kunci produk (`FOR UPDATE`), dan tambahkan stok kembali (`stok + $1`).
-3. Hapus header `penjualan` (`ON DELETE CASCADE` otomatis menghapus `detail_penjualan`), lalu **`COMMIT`**.
+2. Ambil `detail_penjualan` urut `ORDER BY id_produk ASC` (mencegah deadlock), lalu loop semua item: kunci produk (`FOR UPDATE`) dan tambahkan stok kembali (`stok + $1`).
+3. Hapus header `penjualan` (`ON DELETE CASCADE` otomatis menghapus `detail_penjualan`), jalankan **`COMMIT`**, lalu redirect `/penjualan/riwayat?success=...`.
+4. **`catch (err)`**: Jalankan **`ROLLBACK`** lalu redirect `/penjualan/riwayat?error=...`.
+5. **`finally`**: `client.release()`.
 
 ---
 
@@ -476,6 +466,8 @@ COMMIT; -- atau ROLLBACK jika gagal
 4. **Apakah menyimpan `harga` di `detail_penjualan` melanggar 3NF?**
    > **Tidak**, karena itu adalah **harga historis saat transaksi terjadi** (*snapshot*), bukan salinan yang bergantung pada harga terkini di tabel `produk`.
 5. **Kenapa `subtotal` dan `kembalian` tidak disimpan sebagai kolom tabel?**
-   > Keduanya adalah atribut turunan (ketergantungan transitif yang melanggar **3NF** dan rawan *update anomaly*), sehingga dihitung langsung pada query `SELECT`.
+   > Keduanya adalah atribut turunan (ketergantungan transitif yang melanggar **3NF** dan rawan *update anomaly*), sehingga tidak disimpan di database melainkan dihitung manual di JavaScript pada controller (`detailPembelian`, `riwayatPenjualan`, dan `detailPenjualan`).
 6. **Apa efeknya jika lupa `client.release()` di blok `finally`?**
    > Terjadi *connection leak* — koneksi tidak kembali ke pool sehingga setelah batas pool penuh (default 10), aplikasi akan macet (*hang*).
+7. **Kenapa query di controller tidak menggunakan `JOIN` atau SQL `VIEW`?**
+   > Agar tiap perintah SQL tetap pendek, sederhana, dan mudah diikuti alurnya. Setiap tabel di-`SELECT` terpisah, lalu pencocokan `nama_produk` serta perhitungan `jumlah_item`, `subtotal`, dan `kembalian` dilakukan dengan perulangan `for` di JavaScript — hasil tampilan dan struktur database **3NF** tetap terjaga sepenuhnya.

@@ -3,6 +3,7 @@
 Aplikasi kasir sederhana (khusus pengguna **kasir / penjual**) yang dibangun dengan **Node.js**, **Express.js**, **EJS**, dan **PostgreSQL** (`pg`). Proyek ini dirancang dengan kode yang sangat mudah dipahami: struktur **MVC** (`routes` + `controllers` + `views`), RESTful `GET`/`POST`/`PUT`/`DELETE`, **tanpa middleware `res.locals`**, **tanpa `next(err)`**, dan **tanpa `JSON.parse`** — fokus penuh pada **5 tabel inti (3NF)**, **CRUD**, serta **Transaksi ACID** (`BEGIN`, `SELECT ... FOR UPDATE`, `COMMIT`, `ROLLBACK`).
 
 - Rancangan lengkap & diagram ERD Notasi Chen: [RANCANGAN.md](./RANCANGAN.md)
+- Bedah per baris schema database (`schema.sql`): [DOKUMENTASI_SCHEMA.md](./DOKUMENTASI_SCHEMA.md)
 - Penjelasan alur SQL & logic setiap fungsi controller: [DOKUMENTASI_SQL.md](./DOKUMENTASI_SQL.md)
 
 ## Struktur Database (5 Tabel Inti - 3NF)

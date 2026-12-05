@@ -4,17 +4,21 @@ const pool = require('../config/db');
 async function halamanPembelian(req, res) {
   try {
     const produk = await pool.query('SELECT * FROM produk ORDER BY nama_produk ASC');
-    const riwayat = await pool.query(`
-      SELECT
-        p.id_pembelian,
-        p.tanggal,
-        p.total,
-        COUNT(dp.id_detail_pembelian)::int AS jumlah_item
-      FROM pembelian p
-      LEFT JOIN detail_pembelian dp ON dp.id_pembelian = p.id_pembelian
-      GROUP BY p.id_pembelian
-      ORDER BY p.id_pembelian DESC
-    `);
+    const riwayat = await pool.query('SELECT * FROM pembelian ORDER BY id_pembelian DESC');
+    const semuaDetail = await pool.query('SELECT id_pembelian FROM detail_pembelian');
+
+    // Hitung jumlah item untuk setiap pembelian secara manual (tanpa JOIN)
+    for (let i = 0; i < riwayat.rows.length; i++) {
+      let jumlahItem = 0;
+
+      for (let j = 0; j < semuaDetail.rows.length; j++) {
+        if (semuaDetail.rows[j].id_pembelian === riwayat.rows[i].id_pembelian) {
+          jumlahItem = jumlahItem + 1;
+        }
+      }
+
+      riwayat.rows[i].jumlah_item = jumlahItem;
+    }
 
     res.render('pembelian/index', {
       produkList: produk.rows,
@@ -161,21 +165,27 @@ async function detailPembelian(req, res) {
       return res.redirect('/pembelian?error=' + encodeURIComponent('Pembelian tidak ditemukan.'));
     }
 
-    // Subtotal dihitung langsung di query SELECT agar tabel tetap 3NF
+    // Ambil detail pembelian dan daftar produk secara terpisah (tanpa JOIN)
     const items = await pool.query(
-      `SELECT
-         db.id_detail_pembelian,
-         db.id_produk,
-         p.nama_produk,
-         db.jumlah,
-         db.harga_beli,
-         (db.jumlah * db.harga_beli) AS subtotal
-       FROM detail_pembelian db
-       JOIN produk p ON p.id_produk = db.id_produk
-       WHERE db.id_pembelian = $1
-       ORDER BY db.id_detail_pembelian ASC`,
+      'SELECT * FROM detail_pembelian WHERE id_pembelian = $1 ORDER BY id_detail_pembelian ASC',
       [id]
     );
+    const semuaProduk = await pool.query('SELECT id_produk, nama_produk FROM produk');
+
+    // Pasangkan nama_produk dan hitung subtotal secara manual di JavaScript (tetap 3NF)
+    for (let i = 0; i < items.rows.length; i++) {
+      let namaProduk = '-';
+
+      for (let j = 0; j < semuaProduk.rows.length; j++) {
+        if (semuaProduk.rows[j].id_produk === items.rows[i].id_produk) {
+          namaProduk = semuaProduk.rows[j].nama_produk;
+          break;
+        }
+      }
+
+      items.rows[i].nama_produk = namaProduk;
+      items.rows[i].subtotal = Number(items.rows[i].jumlah) * Number(items.rows[i].harga_beli);
+    }
 
     res.render('pembelian/detail', {
       pembelian: header.rows[0],

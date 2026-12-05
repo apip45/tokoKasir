@@ -19,20 +19,23 @@ async function halamanKasir(req, res) {
 // GET /penjualan/riwayat - Menampilkan halaman khusus riwayat penjualan
 async function riwayatPenjualan(req, res) {
   try {
-    // Kembalian dihitung di query SELECT agar tabel penjualan tetap 3NF
-    const riwayat = await pool.query(`
-      SELECT
-        p.id_penjualan,
-        p.tanggal,
-        p.total,
-        p.pembayaran,
-        (p.pembayaran - p.total) AS kembalian,
-        COUNT(dp.id_detail)::int AS jumlah_item
-      FROM penjualan p
-      LEFT JOIN detail_penjualan dp ON dp.id_penjualan = p.id_penjualan
-      GROUP BY p.id_penjualan
-      ORDER BY p.id_penjualan DESC
-    `);
+    const riwayat = await pool.query('SELECT * FROM penjualan ORDER BY id_penjualan DESC');
+    const semuaDetail = await pool.query('SELECT id_penjualan FROM detail_penjualan');
+
+    // Hitung jumlah item dan kembalian (3NF) untuk setiap penjualan secara manual (tanpa JOIN)
+    for (let i = 0; i < riwayat.rows.length; i++) {
+      let jumlahItem = 0;
+
+      for (let j = 0; j < semuaDetail.rows.length; j++) {
+        if (semuaDetail.rows[j].id_penjualan === riwayat.rows[i].id_penjualan) {
+          jumlahItem = jumlahItem + 1;
+        }
+      }
+
+      riwayat.rows[i].jumlah_item = jumlahItem;
+      riwayat.rows[i].kembalian =
+        Number(riwayat.rows[i].pembayaran) - Number(riwayat.rows[i].total);
+    }
 
     res.render('penjualan/riwayat', {
       penjualanList: riwayat.rows,
@@ -175,10 +178,7 @@ async function tambahPenjualan(req, res) {
 async function detailPenjualan(req, res) {
   try {
     const id = Number(req.params.id);
-    const header = await pool.query(
-      'SELECT id_penjualan, tanggal, total, pembayaran, (pembayaran - total) AS kembalian FROM penjualan WHERE id_penjualan = $1',
-      [id]
-    );
+    const header = await pool.query('SELECT * FROM penjualan WHERE id_penjualan = $1', [id]);
 
     if (header.rows.length === 0) {
       return res.redirect(
@@ -186,21 +186,31 @@ async function detailPenjualan(req, res) {
       );
     }
 
-    // Subtotal dihitung langsung di query SELECT (3NF)
+    // Hitung kembalian secara manual agar tabel penjualan tetap 3NF
+    header.rows[0].kembalian =
+      Number(header.rows[0].pembayaran) - Number(header.rows[0].total);
+
+    // Ambil detail penjualan dan daftar produk secara terpisah (tanpa JOIN)
     const items = await pool.query(
-      `SELECT
-         dp.id_detail,
-         dp.id_produk,
-         p.nama_produk,
-         dp.jumlah,
-         dp.harga,
-         (dp.jumlah * dp.harga) AS subtotal
-       FROM detail_penjualan dp
-       JOIN produk p ON p.id_produk = dp.id_produk
-       WHERE dp.id_penjualan = $1
-       ORDER BY dp.id_detail ASC`,
+      'SELECT * FROM detail_penjualan WHERE id_penjualan = $1 ORDER BY id_detail ASC',
       [id]
     );
+    const semuaProduk = await pool.query('SELECT id_produk, nama_produk FROM produk');
+
+    // Pasangkan nama_produk dan hitung subtotal secara manual di JavaScript (tetap 3NF)
+    for (let i = 0; i < items.rows.length; i++) {
+      let namaProduk = '-';
+
+      for (let j = 0; j < semuaProduk.rows.length; j++) {
+        if (semuaProduk.rows[j].id_produk === items.rows[i].id_produk) {
+          namaProduk = semuaProduk.rows[j].nama_produk;
+          break;
+        }
+      }
+
+      items.rows[i].nama_produk = namaProduk;
+      items.rows[i].subtotal = Number(items.rows[i].jumlah) * Number(items.rows[i].harga);
+    }
 
     res.render('penjualan/detail', {
       penjualan: header.rows[0],
